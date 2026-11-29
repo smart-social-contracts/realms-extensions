@@ -9,7 +9,7 @@ as a member without that member's key. Activity comes from people who hold keys 
 
 Each canister of a realm runs its own copy, the capital and every quarter, because an extension cannot call another
 canister. A quarter the realm grows by itself gets the extension when its capital furnishes it; its own schedule is
-started there (``toggle``), by an administrator or a setup script.
+started there (``toggle``), by an administrator or a setup script, and stops once the canister is full.
 
 A simulated member's principal has the shape of a self-authenticating id (29 bytes ending in 0x02) made from this
 canister's id, the seed and the member's index, not from a public key: no key exists for it, so nobody can sign as
@@ -170,14 +170,19 @@ def replace(values, start):
 
 
 def run_batch(batch_size=DEFAULTS["batch_size"], target=0, seed=DEFAULTS["seed"], interval_seconds=0):
-    """Add up to ``batch_size`` members to this canister, until it holds ``target`` (0: a quarter's capacity).
-    ``interval_seconds`` is kept with the other settings in the task's step; a batch does not use it."""
+    """Add up to ``batch_size`` members to this canister, until it holds ``target`` (0: a quarter's capacity); a batch
+    that finds it full stops the schedule. ``interval_seconds`` is kept with the other settings in the task's step; a
+    batch does not use it."""
     own, population, capacity = here()
     goal = int(target) or capacity
     room = max(0, goal - population)
     n = min(int(batch_size), BATCH_MAX, room)
-    if n <= 0:
-        return {"success": True, "status": "full", "population": population, "target": goal, "added": 0}
+    if n <= 0:  # full: a schedule left on would go on asking every few seconds, and spend the canister's cycles on it
+        t = task()
+        if running(t):
+            call("task_cancel", task=TASK)
+        return {"success": True, "status": "full", "population": population, "target": goal, "added": 0,
+                "stopped": running(t)}
     users = [{"user": simulated(own, int(seed), population + i), "nickname": nickname(int(seed), population + i)}
              for i in range(n)]
     added = call("user_import", users=users)["added"]
