@@ -7,7 +7,7 @@
 		resolvePublicAssetUrl,
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
-	import { realmStatus } from './status';
+	import { activeLabel, realmStatus, registrationLabel } from './status';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -54,6 +54,8 @@
 	let lifecycleStageIndex = $state(0);
 	let dashboardConfig: any = $state({});
 	let departments: string[] = $state([]);
+	// The realm's own departments (realm_numbers), with their descriptions, for anyone (29 Nov 2026).
+	let departmentRows: { name: string; description?: string }[] = $state([]);
 	let now = $state(Date.now());
 	let zones: any[] = $state([]);
 	let latestUsers: any[] = $state([]);
@@ -87,7 +89,8 @@
 		loading = true;
 		try {
 			// realm_info, quarter_directory, scale_status and realm_numbers are public; user_list and land_map need
-			// the viewer's data rights, so visitors just don't see members and zones.
+			// the viewer's data rights. realm_numbers carries the zones the realm defined (as its registry listing shows
+			// them) and its departments, so a visitor sees those too; land_map is the fallback of an older realm.
 			const [info, directory, scale, numbers, users, map] = await Promise.all([
 				read('realm_info'),
 				read('quarter_directory'),
@@ -120,7 +123,8 @@
 				scaleStatus = { auto_scale_enabled: scale.enabled, threshold: scale.scale_at, n: scale.capacity };
 			}
 			latestUsers = ((users?.users || []) as any[]).map((u) => ({ id: u.id, name: u.nickname }));
-			zones = ((map?.zones || []) as any[]).filter((z) => z.h3_index);
+			zones = ((numbers?.zones?.length ? numbers.zones : map?.zones || []) as any[]).filter((z) => z.h3_index);
+			departmentRows = ((numbers?.departments || []) as any[]).filter((dep) => dep?.name);
 
 			await loadLifecycleData(ctx.backend);
 			const self = await read('me');
@@ -147,7 +151,7 @@
 				lifecycleData = res.data.lifecycle || {};
 				lifecycleStageIndex = res.data.stage_index ?? Math.max(0, STAGES.indexOf(res.data.stage || 'alpha'));
 				dashboardConfig = res.data.dashboard || {};
-				departments = res.data.departments || [];
+				departments = res.data.departments || departmentRows.map((dep) => dep.name);
 				return;
 			}
 		} catch (e) {
@@ -156,6 +160,7 @@
 
 		const stage = statusData?.realm_stage || realmData?.status || 'alpha';
 		lifecycleStageIndex = Math.max(0, STAGES.indexOf(stage));
+		departments = departmentRows.map((dep) => dep.name);
 		// The realm reports no critical mass here: none is shown (a built-in 10,000 used to stand in for it).
 		lifecycleData = {
 			registered_users: Number(statusData?.users_count || 0),
@@ -267,19 +272,22 @@
 		}
 
 		if (allLatLngs.length > 0) {
-			map.fitBounds(L.latLngBounds(allLatLngs), { padding: [40, 40], maxZoom: 5 });
+			// A city's districts are a few kilometres across: zoom in to them (at 5 they were one dot on a continent).
+			map.fitBounds(L.latLngBounds(allLatLngs), { padding: [40, 40], maxZoom: 12 });
 		}
 	}
 
 	let kpiCards = $derived(
 		statusData
 			? [
-					{ label: 'Users', value: Number(statusData.users_count), color: '#3b82f6', icon: 'users' },
-					{ label: 'Organizations', value: Number(statusData.organizations_count), color: '#8b5cf6', icon: 'org' },
+					{ label: 'Members', value: Number(statusData.users_count), color: '#3b82f6', icon: 'users' },
+					{ label: activeLabel(statusData.active_since, now / 1000), value: Number(statusData.active_count), color: '#6366f1', icon: 'users' },
 					{ label: 'Proposals', value: Number(statusData.proposals_count), color: '#f59e0b', icon: 'proposal' },
 					{ label: 'Votes', value: Number(statusData.votes_count), color: '#10b981', icon: 'vote' },
-					{ label: 'Transfers', value: Number(statusData.transfers_count), color: '#f43f5e', icon: 'transfer' },
+					{ label: 'Departments', value: departmentRows.length || NaN, color: '#8b5cf6', icon: 'org' },
 					{ label: 'Zones', value: zones.length, color: '#06b6d4', icon: 'zone' },
+					{ label: 'Open calls for tenders', value: Number(statusData.tenders_open), color: '#f43f5e', icon: 'transfer' },
+					{ label: 'Court cases', value: Number(statusData.cases_count), color: '#64748b', icon: 'proposal' },
 				].filter((card) => Number.isFinite(card.value))
 			: [],
 	);
@@ -923,8 +931,8 @@
 						<div class="realm-status-metrics">
 							<div class="realm-status-metric">
 								<div class="realm-status-metric-label">Registration</div>
-								<div class="realm-status-metric-value" style="color: {registrationOpen ? '#059669' : '#dc2626'};">
-									{registrationOpen ? 'Open' : 'Closed'}
+								<div class="realm-status-metric-value" style="color: {registrationLabel(registrationOpen).color};">
+									{registrationLabel(registrationOpen).text}
 								</div>
 							</div>
 							<div class="realm-status-metric">
@@ -997,7 +1005,7 @@
 			<!-- KPI stats -->
 			{#if kpiCards.length > 0}
 				<div class="px-4 pb-6 lg:px-6">
-					<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+					<div class="grid grid-cols-2 md:grid-cols-4 gap-4">
 						{#each kpiCards as card, i}
 							<div
 								class="kpi-card"
@@ -1026,6 +1034,26 @@
 								</p>
 							</div>
 						{/each}
+					</div>
+				</div>
+			{/if}
+
+			<!-- The realm's departments, for anyone (unless the codex's own block lists them above) -->
+			{#if departmentRows.length > 0 && !(dashboardSections.includes('departments') && departments.length > 0)}
+				<div class="px-4 pb-6 lg:px-6">
+					<div class="bg-white rounded-lg border border-gray-200 shadow p-6">
+						<h3 class="text-xl font-semibold text-gray-900 mb-1">Departments</h3>
+						<p class="text-sm text-gray-500 mb-4">Who runs what in this realm.</p>
+						<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+							{#each departmentRows as dep (dep.name)}
+								<div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+									<div class="font-medium text-gray-900">{dep.name}</div>
+									{#if dep.description}
+										<div class="text-sm text-gray-500 mt-1">{dep.description}</div>
+									{/if}
+								</div>
+							{/each}
+						</div>
 					</div>
 				</div>
 			{/if}
