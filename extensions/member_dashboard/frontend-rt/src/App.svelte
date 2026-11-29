@@ -21,6 +21,7 @@
 		mdToHtml,
 		clipboardCopy,
 		citizenshipFromRealm,
+		decimalsBySymbol,
 		invoiceFromRealm,
 		notificationFromRealm,
 		type RealmInvoice,
@@ -175,11 +176,14 @@
 		invoiceLoading = true;
 		invoiceError = '';
 		try {
-			const [mine, catalog] = await Promise.all([
+			const [mine, catalog, info] = await Promise.all([
 				op<{ invoices?: RealmInvoice[] }>('my_invoices', { count: 100 }),
 				op<{ tokens?: { symbol: string; decimals?: number }[] }>('token_catalog').catch(() => ({ tokens: [] })),
+				op<{ realm?: { accounting_currency?: string; accounting_currency_decimals?: number } }>('realm_info').catch(
+					() => ({ realm: {} }),
+				),
 			]);
-			const decimals = new Map((catalog.tokens ?? []).map((t) => [t.symbol, Number(t.decimals ?? 0)]));
+			const decimals = decimalsBySymbol(catalog.tokens ?? [], info.realm);
 			invoiceData = { invoices: (mine.invoices ?? []).map((inv) => invoiceFromRealm(inv, decimals)) };
 		} catch (e) {
 			invoiceError = bridgeErrorFields(e).message;

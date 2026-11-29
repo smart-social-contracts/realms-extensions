@@ -37,6 +37,26 @@ function capitalize(s: string): string {
 	return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+/** Decimals by symbol: the token catalog's, and the realm's own accounting currency, which is in no catalog when it is
+ *  a token of the realm's own (a demo's DEMO). Without it, its invoices read in raw units (8600000000 for 86). */
+export function decimalsBySymbol(
+	tokens: { symbol: string; decimals?: number }[],
+	realm?: { accounting_currency?: string; accounting_currency_decimals?: number },
+): Map<string, number> {
+	const out = new Map(tokens.map((t) => [t.symbol, Number(t.decimals ?? 0)]));
+	const own = realm?.accounting_currency;
+	if (own && realm?.accounting_currency_decimals != null && !out.has(own)) {
+		out.set(own, Number(realm.accounting_currency_decimals));
+	}
+	return out;
+}
+
+/** An invoice's reason as a member reads it: the realm gives a tax bill the reason ``TaxDeclaration:<id>``. */
+export function invoiceDescription(reason?: string): string {
+	const tax = /^TaxDeclaration:(.+)$/.exec(reason ?? '');
+	return tax ? `Tax declaration ${tax[1]}` : (reason ?? '');
+}
+
 /** A ``my_invoices`` row as the dashboard shows it; ``decimals`` by symbol (raw units when unknown). */
 export function invoiceFromRealm(inv: RealmInvoice, decimals: Map<string, number>): Record<string, unknown> {
 	const places = decimals.get(inv.symbol);
@@ -46,7 +66,7 @@ export function invoiceFromRealm(inv: RealmInvoice, decimals: Map<string, number
 		amount: human,
 		currency: inv.symbol,
 		status: capitalize(inv.status),
-		metadata: inv.reason ?? '',
+		metadata: invoiceDescription(inv.reason),
 		paid_on: inv.paid_at ? new Date(inv.paid_at * 1000).toISOString() : null,
 		payment: {
 			invoice_id: inv.id,

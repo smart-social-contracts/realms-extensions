@@ -10,6 +10,8 @@ import {
 	citizenshipNextActions,
 	citizenshipSteps,
 	isPassportVerificationAvailable,
+	decimalsBySymbol,
+	invoiceFromRealm,
 	membershipStatus,
 } from './helpers.ts';
 
@@ -190,5 +192,27 @@ describe('App.svelte wires the runtime gate', () => {
 		assert.match(source, /steps\.showInvoice/);
 		assert.match(source, /citizenshipActionTarget/);
 		assert.equal(source.includes("ctx?.navigate('/extensions/passport_verification')"), false);
+	});
+});
+
+describe('invoiceFromRealm', () => {
+	const catalog = [{ symbol: 'ckBTC', decimals: 8 }];
+	const fee = { id: 'INV-11', amount: 8600000000, symbol: 'DEMO', status: 'paid', reason: 'Waste collection fee 2026' };
+
+	it("reads the realm's own currency, which no catalog lists, in whole units", () => {
+		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'DEMO', accounting_currency_decimals: 8 });
+		assert.equal(invoiceFromRealm(fee, decimals).amount, '86');
+		assert.equal(invoiceFromRealm(fee, decimalsBySymbol(catalog)).amount, '8600000000'); // unknown: raw units
+	});
+
+	it("keeps the catalog's decimals for a currency it lists", () => {
+		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'ckBTC', accounting_currency_decimals: 2 });
+		assert.equal(decimals.get('ckBTC'), 8);
+	});
+
+	it('names a tax bill by its declaration', () => {
+		const ibi = { ...fee, id: 'INV-12', reason: 'TaxDeclaration:TD-12' };
+		assert.equal(invoiceFromRealm(ibi, new Map()).metadata, 'Tax declaration TD-12');
+		assert.equal(invoiceFromRealm(fee, new Map()).metadata, 'Waste collection fee 2026');
 	});
 });
