@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeLabel, realmStatus, registrationLabel } from './status.ts';
+import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status.ts';
 
 const quarters = [{ population: 14 }, { population: '3' }, {}];
 
@@ -48,4 +48,24 @@ test('the active figure names its window: 30 days, or since when the log reaches
 test('closed registration reads "By invitation", not "Closed": the join page asks for an invite code', () => {
 	assert.equal(registrationLabel(false).text, 'By invitation');
 	assert.equal(registrationLabel(true).text, 'Open');
+});
+
+test('a demo realm\'s simulated head count is the members the page shows, and says it is simulated', () => {
+	const numbers = { proposals: 3, votes: 9, members: 850000, members_counted: 17, members_simulated: true };
+	const status = realmStatus({}, quarters, numbers);
+	assert.equal(status.users_count, 850000);
+	assert.equal(status.users_simulated, true);
+	assert.equal(membersLabel(status), 'Members (simulated)');
+	// realm_settings counts the rows, a few thousand: the head count still stands for the members
+	assert.equal(memberCount({ registered_users: 6012 }, status), 850000);
+});
+
+test('a realm that counts its members shows the count, whatever realm_numbers.members says', () => {
+	const status = realmStatus({}, quarters, { proposals: 3, votes: 9, members: 17 });
+	assert.equal(status.users_count, 17);
+	assert.equal(status.users_simulated, false);
+	assert.equal(membersLabel(status), 'Members');
+	assert.equal(memberCount({ registered_users: 20 }, status), 20);
+	assert.equal(memberCount({}, status), 17);
+	assert.equal(memberCount(undefined, null), 0);
 });
