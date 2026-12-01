@@ -1,7 +1,7 @@
 {
   "name": "passport_verification",
-  "version": "1.2.0",
-  "description": "Prove your identity with your passport using the RariMe app on your phone. Your passport details stay on your device.",
+  "version": "2.0.0",
+  "description": "Prove you are a real person with your passport and the ic-passport-proof app: the realm asks the passport registry and verifies the answer itself. Only a proof leaves your phone.",
   "author": "Realms Team",
   "permissions": [],
   "profiles": [
@@ -24,11 +24,9 @@
   "doc_url": "https://github.com/smart-social-contracts/realms-extensions/tree/main/extensions/passport_verification",
   "show_in_sidebar": true,
   "identity_provider": {
-    "name": "RariMe Passport",
-    "provider_url": "https://app.rarime.com/",
-    "verifier_url": "https://api.app.rarime.com",
-    "logo": "rarime.png",
-    "description": "Verified passport identity using the RariMe phone app"
+    "name": "ic-passport-proof",
+    "provider_url": "https://github.com/smart-social-contracts/ic-passport-proof",
+    "description": "Zero-knowledge passport proofs, checked by the realm through the ic-passport-proof registry"
   },
   "operations": [
     "identity_submit"
