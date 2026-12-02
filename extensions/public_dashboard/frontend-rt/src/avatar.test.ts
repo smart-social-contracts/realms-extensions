@@ -11,25 +11,24 @@ function svgOf(url: string): string {
 	return decodeURIComponent(url.slice(PREFIX.length));
 }
 
-test('a member gets the same pattern every time, and another member another', () => {
+test('a member gets the same orb every time, and another member another', () => {
 	assert.equal(fallbackAvatar(ALICE), fallbackAvatar(ALICE));
 	assert.notEqual(fallbackAvatar(ALICE), fallbackAvatar(BOB));
 });
 
-test('the pattern is drawn here and names no other site', () => {
-	const svg = svgOf(fallbackAvatar(ALICE)).replace('xmlns="http://www.w3.org/2000/svg"', '');
-	assert.doesNotMatch(svg, /https?:|href|<image|<script/);
+test('the orb is drawn here: an SVG that names no other site and runs nothing', () => {
+	for (const seed of [ALICE, BOB, '']) {
+		const svg = svgOf(fallbackAvatar(seed)).replace('xmlns="http://www.w3.org/2000/svg"', '');
+		assert.doesNotMatch(svg, /https?:|href|<image|<script|<foreignObject|\son[a-z]+=/i);
+		for (const colour of svg.match(/(?:stop-color|fill)="#[^"]*"/g) ?? []) {
+			assert.match(colour, /="#(?:[0-9a-f]{3}|[0-9a-f]{6})"$/);
+		}
+	}
 });
 
-test('the pattern is mirrored left to right and never blank', () => {
-	for (const seed of [ALICE, BOB, '', 'a', 'b', 'c']) {
-		const cells = new Set(
-			[...svgOf(fallbackAvatar(seed)).matchAll(/<rect x="(\d)" y="(\d)" width="1"/g)].map(([, x, y]) => `${x},${y}`)
-		);
-		assert.ok(cells.size > 0);
-		for (const cell of cells) {
-			const [x, y] = cell.split(',').map(Number);
-			assert.ok(cells.has(`${6 - x},${y}`), `${cell} has no mirror`);
-		}
+test('the satellite sits at the end of the orbit', () => {
+	for (const seed of [ALICE, BOB, 'a', 'b', 'c']) {
+		const [, x, y] = svgOf(fallbackAvatar(seed)).match(/translate\(([\d.-]+) ([\d.-]+)\)/)!.map(Number);
+		assert.ok(Math.abs(Math.hypot(x - 50, y - 50) - 38) < 0.5);
 	}
 });
