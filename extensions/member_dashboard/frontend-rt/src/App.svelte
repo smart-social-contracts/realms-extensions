@@ -21,6 +21,7 @@
 		mdToHtml,
 		clipboardCopy,
 		citizenshipFromRealm,
+		type RealmIdentity,
 		decimalsBySymbol,
 		invoiceFromRealm,
 		notificationFromRealm,
@@ -131,7 +132,7 @@
 		accessDeniedOp = '';
 		try {
 			const [me, mine, installed] = await Promise.all([
-				op<{ user?: Record<string, unknown> }>('me'),
+				op<{ user?: Record<string, unknown>; identities?: RealmIdentity[] }>('me'),
 				op<{ invoices?: RealmInvoice[] }>('my_invoices', { count: 100 }).catch(() => ({ invoices: [] })),
 				op<{ extensions?: { id: string }[] }>('extension_list').catch(() => ({ extensions: [] })),
 			]);
@@ -140,6 +141,7 @@
 				me.user ?? {},
 				mine.invoices ?? [],
 				(installed.extensions ?? []).map((e) => e.id),
+				me.identities ?? [],
 			);
 		} catch (e) {
 			const { code, message } = bridgeErrorFields(e);
@@ -509,12 +511,24 @@
 						<div class="min-w-0">
 							<p class="font-medium text-slate-900 dark:text-white">{t('citizenship_passport')}</p>
 							<p class="mt-0.5 text-xs leading-snug text-slate-500 dark:text-slate-400">
-								{`${t('citizenship_passport_optional')} · ${t('citizenship_passport_hint')}`}
+								{citizenship.passport_verified
+									? t('citizenship_passport_verified_hint')
+									: `${t('citizenship_passport_optional')} · ${t('citizenship_passport_hint')}`}
 							</p>
 						</div>
-						<Button tone="secondary" size="sm" onclick={() => handleCitizenshipAction('verify_passport')}>
-							{t('citizenship_verify_passport')}
-						</Button>
+						{#if citizenship.passport_verified}
+							<span
+								data-testid="passport-verified"
+								class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+							>
+								<svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+								{t('citizenship_passport_done')}
+							</span>
+						{:else}
+							<Button tone="secondary" size="sm" onclick={() => handleCitizenshipAction('verify_passport')}>
+								{t('citizenship_verify_passport')}
+							</Button>
+						{/if}
 					</div>
 					{/if}
 					{#if Number(citizenship.total_invoices || 0) > 0}

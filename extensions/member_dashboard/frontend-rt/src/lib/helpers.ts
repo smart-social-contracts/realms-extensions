@@ -105,10 +105,19 @@ export function membershipStatus(memberStatus: string): string {
 }
 
 /** The membership card from ``me``'s card, ``my_invoices`` and the installed extension ids. */
+/** One of the member's identity proofs, as the realm's ``me`` gives them to the member. */
+export type RealmIdentity = { id?: string; kind?: string; issuer?: string; status?: string };
+
+/** Whether one of the member's proofs is a verified passport. */
+export function passportVerified(identities: RealmIdentity[] = []): boolean {
+	return identities.some((i) => i?.kind === 'passport' && i?.status === 'verified');
+}
+
 export function citizenshipFromRealm(
 	user: Record<string, unknown>,
 	invoices: RealmInvoice[],
 	installed: string[],
+	identities: RealmIdentity[] = [],
 ): Record<string, unknown> {
 	const paid = invoices.filter((i) => i.status === 'paid').length;
 	const owed = invoices.filter((i) => OWED.includes(i.status)).length;
@@ -118,6 +127,7 @@ export function citizenshipFromRealm(
 		member_status: memberStatus,
 		invoice_paid: owed === 0,
 		passport_verification_installed: installed.includes(PASSPORT_VERIFICATION_ID),
+		passport_verified: passportVerified(identities),
 		installed_extensions: installed,
 		total_invoices: invoices.length,
 		paid_invoices: paid,
