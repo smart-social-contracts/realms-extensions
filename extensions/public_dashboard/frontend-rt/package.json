@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node ../../dev-server/bin/dev.js",
     "build": "vite build",
-    "test": "node --experimental-strip-types --test src/status.test.ts"
+    "test": "node --experimental-strip-types --test src/status.test.ts src/avatar.test.ts"
   },
   "dependencies": {
     "h3-js": "^4.1.0",
