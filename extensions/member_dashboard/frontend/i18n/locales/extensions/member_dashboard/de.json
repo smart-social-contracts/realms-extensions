@@ -18,6 +18,7 @@
   "citizenship_invoice_todo": "Noch zahlen",
   "citizenship_invoice_paid": "Rechnung bezahlt",
   "citizenship_passport_verified": "Reisepass geprüft",
+  "citizenship_passport_unverified": "Nicht geprüft",
   "citizenship_total_invoices": "Rechnungen",
   "citizenship_paid_invoices": "Bezahlt",
   "citizenship_yes": "Ja",

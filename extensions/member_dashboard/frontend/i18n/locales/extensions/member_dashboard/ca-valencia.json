@@ -18,6 +18,7 @@
   "citizenship_invoice_todo": "Pendent de pagament",
   "citizenship_invoice_paid": "Factura pagada",
   "citizenship_passport_verified": "Passaport verificat",
+  "citizenship_passport_unverified": "No verificat",
   "citizenship_total_invoices": "Factures",
   "citizenship_paid_invoices": "Pagades",
   "citizenship_yes": "Sí",
