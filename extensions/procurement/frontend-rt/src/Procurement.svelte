@@ -92,6 +92,7 @@
 	// False from opening a request until its bids have been read: a count or a winner shown before that would be wrong.
 	let detailReady = $state(false);
 	let events = $state<any[] | null>(null);
+	const EVENT_PAGES = 20; // 10,000 entries of the audit log at most, to find a request's own
 	let decryptedBids = $state<Record<string, BidPayload | null>>({});
 	let departments = $state<any[]>([]);
 	let organizations = $state<any[]>([]);
@@ -299,7 +300,9 @@
 		busy = true;
 		actionError = '';
 		decryptedBids = {};
-		const [res, log] = await Promise.all([read('tender_get', { tender: tenderId }), read('events', { count: 500 })]);
+		const res = await read('tender_get', { tender: tenderId });
+		const bidIds = new Set<string>((res?.tender?.bids ?? []).map((b: any) => b.id));
+		const log = res?.tender ? await tenderEvents(tenderId, bidIds) : null;
 		if (mine !== detailSeq) return;
 		if (view !== 'detail') {
 			// The request was left while it was read: its reply, a refusal too, belongs to no page now.
@@ -315,14 +318,26 @@
 			bids = [];
 			actionError = 'This request could not be opened.';
 		}
-		const bidIds = new Set(bids.map((b) => b.id));
-		events = log
-			? (log.events ?? []).filter(
-					(e: any) => e.args?.tender === tenderId || e.result?.tender === tenderId || bidIds.has(e.args?.bid),
-				)
-			: null;
+		events = log;
 		busy = false;
 		if (['evaluation', 'contracted'].includes(selected?.status)) await decryptVisibleBids();
+	}
+
+	/** The request's own entries of the realm's audit log, newest first: read back 500 at a time until its creation, at
+	 *  most EVENT_PAGES pages. The newest 500 alone lost an older request's whole history once the realm had moved on. */
+	async function tenderEvents(tenderId: string, bidIds: Set<string>): Promise<any[] | null> {
+		const found: any[] = [];
+		let from: number | null = null;
+		for (let page = 0; page < EVENT_PAGES; page++) {
+			const log = await read('events', from ? { count: 500, from } : { count: 500 });
+			if (!log) return page ? found : null;
+			for (const e of log.events ?? []) {
+				if (e.args?.tender === tenderId || e.result?.tender === tenderId || bidIds.has(e.args?.bid)) found.push(e);
+			}
+			if (found.some((e) => e.op === 'tender_create') || !log.next) break;
+			from = log.next;
+		}
+		return found;
 	}
 
 	async function decryptVisibleBids() {

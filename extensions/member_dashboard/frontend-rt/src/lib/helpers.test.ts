@@ -7,9 +7,12 @@ import {
 	PASSPORT_VERIFICATION_PATH,
 	citizenshipActionTarget,
 	citizenshipFromRealm,
+	passportVerified,
 	citizenshipNextActions,
 	citizenshipSteps,
 	isPassportVerificationAvailable,
+	decimalsBySymbol,
+	invoiceFromRealm,
 	membershipStatus,
 } from './helpers.ts';
 
@@ -190,5 +193,47 @@ describe('App.svelte wires the runtime gate', () => {
 		assert.match(source, /steps\.showInvoice/);
 		assert.match(source, /citizenshipActionTarget/);
 		assert.equal(source.includes("ctx?.navigate('/extensions/passport_verification')"), false);
+	});
+});
+
+describe('invoiceFromRealm', () => {
+	const catalog = [{ symbol: 'ckBTC', decimals: 8 }];
+	const fee = { id: 'INV-11', amount: 8600000000, symbol: 'DEMO', status: 'paid', reason: 'Waste collection fee 2026' };
+
+	it("reads the realm's own currency, which no catalog lists, in whole units", () => {
+		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'DEMO', accounting_currency_decimals: 8 });
+		assert.equal(invoiceFromRealm(fee, decimals).amount, '86');
+		assert.equal(invoiceFromRealm(fee, decimalsBySymbol(catalog)).amount, '8600000000'); // unknown: raw units
+	});
+
+	it("keeps the catalog's decimals for a currency it lists", () => {
+		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'ckBTC', accounting_currency_decimals: 2 });
+		assert.equal(decimals.get('ckBTC'), 8);
+	});
+
+	it('names a tax bill by its declaration', () => {
+		const ibi = { ...fee, id: 'INV-12', reason: 'TaxDeclaration:TD-12' };
+		assert.equal(invoiceFromRealm(ibi, new Map()).metadata, 'Tax declaration TD-12');
+		assert.equal(invoiceFromRealm(fee, new Map()).metadata, 'Waste collection fee 2026');
+	});
+});
+
+describe('the passport row reads the member identities from me', () => {
+	it('a verified passport, and only that, counts', () => {
+		assert.equal(passportVerified([{ kind: 'passport', issuer: 'ic-passport-proof', status: 'verified' }]), true);
+		assert.equal(passportVerified([{ kind: 'passport', status: 'pending' }]), false);
+		assert.equal(passportVerified([{ kind: 'email', status: 'verified' }]), false);
+		assert.equal(passportVerified(), false);
+		const c = citizenshipFromRealm({ status: 'active' }, [], ['passport_verification'], [
+			{ kind: 'passport', status: 'verified' },
+		]);
+		assert.equal(c.passport_verified, true);
+		assert.equal(citizenshipFromRealm({}, [], ['passport_verification']).passport_verified, false);
+	});
+
+	it('the verified state replaces the button in the passport row', () => {
+		const source = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
+		assert.match(source, /citizenship\.passport_verified/);
+		assert.match(source, /citizenship_passport_verified_hint/);
 	});
 });

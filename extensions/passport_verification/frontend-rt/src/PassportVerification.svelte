@@ -1,440 +1,233 @@
 <script lang="ts">
 	import {
 		APP_URL,
-		CHECKING_COPY,
-		VerifierUnreachable,
-		canGoBack,
-		canRestartFlow,
-		interpretVerificationLinkResult,
-		interpretVerificationStatus,
-		readPrincipal,
-		realmEventId,
+		interpret,
+		qrImageUrl,
+		rejectedReason,
 		requestGoHome,
-		requestVerificationLink,
-		requestVerificationStatus,
-		showNotYetVerifiedModal,
-		testModeVerification,
-		verificationStatusUrl,
-		verifiedHeading,
-	} from './verificator';
+		submitArgs,
+	} from './request';
 
 	let { ctx }: { ctx: any } = $props();
 
-	type VerificationStep = 'idle' | 'generating' | 'pending' | 'verified' | 'failed' | 'error';
+	type Step = 'idle' | 'asking' | 'pending' | 'verified' | 'rejected' | 'error';
 
-	let step = $state<VerificationStep>('idle');
-	let verificationLink = $state('');
-	let qrCodeUrl = $state('');
-	let errorMessage = $state('');
-	let verificationResult: any = $state(null);
-	let sessionId = $state('');
-	let eventId = $state('');
+	let step = $state<Step>('idle');
+	let link = $state('');
+	let message = $state('');
+	let checking = $state(false);
+	let notYet = $state(false);
 	let copied = $state(false);
-	let checkingStatus = $state(false);
-	let showDetails = $state(false);
-	let showGetApp = $state(false);
-	let submittedIdentity = $state('');
 
-	let currentStepIndex = $derived(
-		step === 'idle' ? 0
-		: step === 'generating' ? 1
-		: step === 'pending' ? 2
-		: 3,
-	);
+	const steps = ['Start', 'Scan', 'Verified'];
+	let current = $derived(step === 'idle' || step === 'asking' ? 0 : step === 'pending' ? 1 : 2);
 
-	const steps = [
-		{ label: 'Start', index: 0 },
-		{ label: 'Scan', index: 2 },
-		{ label: 'Verified', index: 3 },
-	];
-
-	function skipZkProof(): boolean {
-		let skip = false;
-		ctx.realmInfo?.subscribe?.((info: any) => (skip = !!info?.testModeSkipPassportZkproof))?.();
-		return skip;
-	}
-
-	async function generateVerificationLink() {
-		if (!canRestartFlow(step)) return;
-		try {
-			step = 'generating';
-			errorMessage = '';
-
-			eventId = await realmEventId(ctx.config.canisterId);
-			const userId = readPrincipal(ctx);
-			const result = skipZkProof()
-				? testModeVerification(userId)
-				: await requestVerificationLink({ userId, eventId });
-
-			const parsed = interpretVerificationLinkResult(result, userId);
-			if (!parsed.ok) {
-				step = 'error';
-				errorMessage = parsed.error;
-				return;
-			}
-			if (parsed.testMode) {
-				sessionId = parsed.id || userId;
-				step = 'verified';
-				verificationResult = parsed.attributes;
-				await submitPassportIdentity(userId);
-				return;
-			}
-			verificationLink = parsed.url;
-			qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(parsed.url)}`;
-			sessionId = parsed.id || userId;
+	async function start() {
+		if (step === 'asking') return;
+		step = 'asking';
+		message = '';
+		notYet = false;
+		const outcome = interpret(await run(submitArgs()));
+		if (outcome.state === 'pending') {
+			link = outcome.ref;
 			step = 'pending';
-		} catch (e: any) {
+		} else {
+			show(outcome);
+		}
+	}
+
+	async function check() {
+		if (checking || !link) return;
+		checking = true;
+		notYet = false;
+		const outcome = interpret(await run(submitArgs(link)), link);
+		checking = false;
+		if (outcome.state === 'pending') notYet = true;
+		else show(outcome);
+	}
+
+	function show(outcome: ReturnType<typeof interpret>) {
+		if (outcome.state === 'verified') step = 'verified';
+		else if (outcome.state === 'rejected') {
+			step = 'rejected';
+			message = rejectedReason(outcome.answer);
+		} else if (outcome.state === 'error') {
 			step = 'error';
-			errorMessage = e?.message || 'Network error occurred';
+			message = outcome.error;
 		}
 	}
 
-	async function checkVerificationStatus() {
-		if (checkingStatus) return;
+	async function run(args: Record<string, unknown>) {
 		try {
-			checkingStatus = true;
-			const userId = readPrincipal(ctx);
-			const result = await requestVerificationStatus(userId);
-
-			const outcome = interpretVerificationStatus(result);
-			const payload = result as any;
-			if (outcome === 'verified') {
-				step = 'verified';
-				verificationResult = payload?.data?.attributes ?? payload;
-				await submitPassportIdentity(userId);
-				return;
-			}
-			if (outcome === 'failed') {
-				step = 'failed';
-				errorMessage = 'Passport verification failed';
-				return;
-			}
-			await showNotYetVerifiedModal(ctx);
+			return await ctx.run('identity_submit', args);
 		} catch (e: any) {
-			console.error('Error checking verification status:', e);
-			if (e instanceof VerifierUnreachable) ctx.notify?.('error', e.message);
-			else await showNotYetVerifiedModal(ctx);
-		} finally {
-			checkingStatus = false;
+			return { ok: false, error: e?.message || 'The realm could not be reached.' };
 		}
 	}
 
-	async function submitPassportIdentity(userId: string) {
-		const res = await ctx.run('identity_submit', {
-			kind: 'passport',
-			issuer: 'rarime',
-			ref: verificationStatusUrl(userId),
-		});
-		if (res.ok) submittedIdentity = res.identity;
-		else console.error('Error submitting passport identity:', res.error);
-	}
-
-	async function copyToClipboard() {
+	async function copyLink() {
 		try {
-			await navigator.clipboard.writeText(verificationLink);
+			await navigator.clipboard.writeText(link);
 			copied = true;
-			setTimeout(() => {
-				copied = false;
-			}, 2000);
+			setTimeout(() => (copied = false), 2000);
 		} catch {
-			/* clipboard not available */
+			/* no clipboard here */
 		}
 	}
 
-	function clearFlowFields() {
+	function again() {
 		step = 'idle';
-		verificationLink = '';
-		qrCodeUrl = '';
-		errorMessage = '';
-		verificationResult = null;
-		sessionId = '';
-		eventId = '';
-		copied = false;
-		checkingStatus = false;
-		showDetails = false;
-		showGetApp = false;
-	}
-
-	function goBackToStart() {
-		if (!canGoBack(step)) return;
-		clearFlowFields();
-	}
-
-	function tryAgain() {
-		if (!canRestartFlow(step)) return;
-		clearFlowFields();
-	}
-
-	function goHome() {
-		requestGoHome(ctx);
+		link = '';
+		message = '';
+		notYet = false;
 	}
 </script>
 
-<div class="w-full py-4 sm:py-6 space-y-5">
-	<!-- Header -->
+<div class="w-full py-4 sm:py-6 space-y-5" data-passport-step={step}>
 	<div>
 		<h1 class="text-2xl font-bold text-gray-900 dark:text-white">Passport Verification</h1>
-		<p class="text-sm text-gray-500 dark:text-gray-400">Your passport stays on your phone.</p>
+		<p class="text-sm text-gray-500 dark:text-gray-400">
+			Prove you are a real person, once, with your passport. Only a proof leaves your phone.
+		</p>
 	</div>
 
-	<!-- Step Indicator -->
-	{#if step !== 'error' && step !== 'failed'}
+	{#if step !== 'error' && step !== 'rejected'}
 		<div class="flex items-center justify-between">
-			{#each steps as { label, index: stepIdx }, i}
+			{#each steps as label, i}
 				<div class="flex items-center {i < steps.length - 1 ? 'min-w-0 flex-1' : 'shrink-0'}">
 					<div class="flex shrink-0 flex-col items-center">
 						<div
 							class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold
-							{currentStepIndex >= stepIdx ? 'bg-gray-800 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}"
+							{current >= i ? 'bg-gray-800 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}"
 						>
-							{#if currentStepIndex > stepIdx}
+							{#if current > i || step === 'verified'}
 								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
 							{:else}
 								{i + 1}
 							{/if}
 						</div>
-						<span class="text-xs mt-1 {currentStepIndex >= stepIdx ? 'text-gray-700 dark:text-gray-300 font-medium' : 'text-gray-400 dark:text-gray-500'}">{label}</span>
+						<span class="text-xs mt-1 {current >= i ? 'text-gray-700 dark:text-gray-300 font-medium' : 'text-gray-400 dark:text-gray-500'}">{label}</span>
 					</div>
 					{#if i < steps.length - 1}
-						<div class="min-w-0 flex-1 h-0.5 mx-3 mb-5 {currentStepIndex > stepIdx ? 'bg-gray-800' : 'bg-gray-200 dark:bg-gray-700'}"></div>
+						<div class="min-w-0 flex-1 h-0.5 mx-3 mb-5 {current > i ? 'bg-gray-800' : 'bg-gray-200 dark:bg-gray-700'}"></div>
 					{/if}
 				</div>
 			{/each}
 		</div>
 	{/if}
 
-	<!-- IDLE STATE -->
-	{#if step === 'idle'}
-		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 sm:p-6">
+	{#if step === 'idle' || step === 'asking'}
+		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-5 sm:p-6 space-y-4">
+			<ul class="space-y-2 text-sm text-gray-700 dark:text-gray-300">
+				<li>The realm asks the passport registry for one fact: that you are at least 18.</li>
+				<li>Your phone reads the passport's chip and makes a zero-knowledge proof. Your name, number, photo and
+					date of birth stay on the phone.</li>
+				<li>The realm checks the answer itself. One passport proves one member of this realm.</li>
+			</ul>
 			<div class="flex flex-col gap-2">
 				<button
 					type="button"
-					onclick={generateVerificationLink}
-					class="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 rounded-lg"
+					onclick={start}
+					disabled={step === 'asking'}
+					class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 disabled:opacity-60 rounded-lg"
 				>
-					Start
+					{#if step === 'asking'}
+						<svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+						Asking the registry…
+					{:else}
+						Start
+					{/if}
 				</button>
-				{#if showGetApp}
-					<a
-						href={APP_URL}
-						target="_blank"
-						rel="noopener noreferrer"
-						class="inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-gray-800 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600"
-					>
-						Get RariMe
-					</a>
-				{:else}
-					<button
-						type="button"
-						onclick={() => showGetApp = true}
-						class="self-center px-2 py-1 text-sm text-gray-500 dark:text-gray-400 underline underline-offset-2"
-					>
-						Need the app?
-					</button>
-				{/if}
+				<a
+					href={APP_URL}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="self-center px-2 py-1 text-sm text-gray-500 dark:text-gray-400 underline underline-offset-2"
+				>
+					Get the ic-passport-proof app (Android)
+				</a>
 			</div>
 		</div>
 
-	<!-- GENERATING STATE -->
-	{:else if step === 'generating'}
-		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-12 text-center">
-			<svg class="animate-spin h-8 w-8 text-gray-700 dark:text-gray-300 mx-auto mb-4" viewBox="0 0 24 24">
-				<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
-				<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
-			</svg>
-			<p class="text-gray-600 dark:text-gray-400 font-medium">Generating verification link...</p>
-			<p class="text-sm text-gray-400 dark:text-gray-500 mt-1">This may take a few seconds</p>
-		</div>
-
-	<!-- PENDING STATE -->
 	{:else if step === 'pending'}
-		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
-			<div class="bg-gray-50 dark:bg-gray-800/50 border-b border-gray-200 dark:border-gray-700 px-6 py-3 text-left">
-				<p class="text-sm font-medium text-gray-800 dark:text-gray-200">Scan this code with the RariMe app on your phone</p>
+		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden" data-passport-request={link}>
+			<div class="bg-gray-50 dark:bg-gray-800/50 border-b border-gray-200 dark:border-gray-700 px-6 py-3">
+				<p class="text-sm font-medium text-gray-800 dark:text-gray-200">Scan this code with the ic-passport-proof app</p>
 				<p class="text-sm text-gray-600 dark:text-gray-400 mt-1">
-					If you have not installed RariMe yet,
-					<a href={APP_URL} target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 text-gray-800 dark:text-gray-200">get the app first</a>, then come back and scan.
+					The app shows who asks and what, then reads your passport. When it says Done, check below.
 				</p>
 			</div>
-
 			<div class="p-6 text-center">
-				{#if qrCodeUrl}
-					<div class="inline-block bg-white p-4 rounded-xl shadow-lg border border-gray-100 mb-4">
-						<img src={qrCodeUrl} alt="Passport Verification QR Code" class="block" width="200" height="200" />
-					</div>
-				{/if}
-
-				{#if verificationLink}
-					<div class="flex items-center justify-center gap-2 flex-wrap mb-6">
-						<a
-							href={verificationLink}
-							target="_blank"
-							rel="noopener noreferrer"
-							class="inline-flex items-center gap-1.5 text-sm text-gray-700 dark:text-gray-300 hover:underline"
-						>
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-							Open verification link
-						</a>
-						<button
-							onclick={copyToClipboard}
-							class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
-						>
-							{#if copied}
-								<svg class="w-3.5 h-3.5 text-gray-600 dark:text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-								Copied!
-							{:else}
-								<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
-								Copy link
-							{/if}
-						</button>
-					</div>
-				{/if}
-
-				<div class="bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700 rounded-lg p-4 mb-4 text-left">
-					<p class="text-sm text-gray-700 dark:text-gray-300">
-						Open RariMe, scan the QR code (or tap the link), and finish the steps in the app. Your passport stays on your phone. When you are done, tap <strong>Check status</strong> below.
-					</p>
+				<div class="inline-block bg-white p-3 rounded-xl shadow-lg border border-gray-100 mb-4">
+					<img src={qrImageUrl(link)} alt="The passport request's QR code" class="block" width="220" height="220" />
 				</div>
-
-				{#if checkingStatus}
-					<div
-						data-testid="check-waiting"
-						class="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-6 dark:border-gray-700 dark:bg-gray-900"
+				<div class="flex items-center justify-center gap-2 flex-wrap">
+					<code class="text-xs text-gray-500 dark:text-gray-400 break-all">{link}</code>
+					<button
+						onclick={copyLink}
+						class="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600"
 					>
-						<svg class="animate-spin h-6 w-6 text-gray-700 dark:text-gray-300" viewBox="0 0 24 24">
-							<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
-							<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
-						</svg>
-						<p class="text-sm font-medium text-gray-800 dark:text-gray-200">{CHECKING_COPY.title}</p>
-						<p class="text-sm text-gray-500 dark:text-gray-400">{CHECKING_COPY.subtitle}</p>
-					</div>
+						{copied ? 'Copied' : 'Copy link'}
+					</button>
+				</div>
+				{#if notYet}
+					<p class="mt-4 text-sm text-gray-600 dark:text-gray-400" data-testid="not-yet">
+						No answer yet. Finish the steps in the app, then check again.
+					</p>
 				{/if}
 			</div>
-
-			<!-- Collapsible Technical Details -->
-			{#if sessionId || eventId}
-				<div class="border-t border-gray-200 dark:border-gray-700">
-					<button
-						onclick={() => showDetails = !showDetails}
-						class="w-full px-6 py-3 flex items-center justify-between text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-					>
-						<span>Technical Details</span>
-						<svg class="w-4 h-4 transition-transform {showDetails ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-						</svg>
-					</button>
-					{#if showDetails}
-						<div class="px-6 pb-4 space-y-1">
-							{#if sessionId}
-								<p class="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">
-									<strong>Session ID:</strong> {sessionId}
-								</p>
-							{/if}
-							{#if eventId}
-								<p class="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">
-									<strong>Event ID:</strong> {eventId}
-								</p>
-							{/if}
-						</div>
-					{/if}
-				</div>
-			{/if}
-
-			<!-- Action Buttons Footer -->
 			<div class="border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 px-6 py-4 flex gap-3 justify-center">
 				<button
-					onclick={checkVerificationStatus}
-					disabled={checkingStatus}
-					class="px-6 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 disabled:opacity-50 rounded-lg flex items-center gap-2 transition-colors"
+					onclick={check}
+					disabled={checking}
+					class="px-6 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 disabled:opacity-50 rounded-lg flex items-center gap-2"
 				>
-					{#if checkingStatus}
+					{#if checking}
 						<svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
-						Checking...
+						Checking…
 					{:else}
-						Check Status
+						Check
 					{/if}
 				</button>
 				<button
-					onclick={goBackToStart}
-					class="px-6 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+					onclick={again}
+					class="px-6 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600"
 				>
 					Cancel
 				</button>
 			</div>
 		</div>
 
-	<!-- VERIFIED STATE -->
 	{:else if step === 'verified'}
 		<div class="bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-950 border-2 border-gray-200 dark:border-gray-700 rounded-xl p-8 text-center">
 			<div class="w-16 h-16 mx-auto mb-4 bg-white dark:bg-gray-800 rounded-full flex items-center justify-center shadow-md">
 				<svg class="w-8 h-8 text-gray-700 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
 			</div>
-			<h2 class="text-xl font-bold text-gray-900 dark:text-white mb-2">{verifiedHeading(false)}</h2>
-
-			{#if verificationResult}
-				<div class="bg-white/60 dark:bg-gray-800/60 rounded-lg p-4 mb-4 max-w-sm mx-auto text-left space-y-2">
-					{#if verificationResult.citizenship}
-						<div>
-							<p class="text-xs text-gray-500 dark:text-gray-400">Citizenship</p>
-							<p class="text-sm font-semibold text-gray-800 dark:text-gray-200">{verificationResult.citizenship}</p>
-						</div>
-					{/if}
-					{#if verificationResult.verified_at}
-						<div>
-							<p class="text-xs text-gray-500 dark:text-gray-400">Verified</p>
-							<p class="text-sm font-semibold text-gray-800 dark:text-gray-200">{new Date(verificationResult.verified_at).toLocaleString()}</p>
-						</div>
-					{/if}
-				</div>
-			{/if}
-
+			<h2 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Passport verified</h2>
 			<p class="text-sm text-gray-600 dark:text-gray-400 max-w-md mx-auto">
-				Your passport has been verified. This realm only received a confirmation — not your passport details.
+				The realm checked the proof and recorded your passport identity. It received a confirmation and an
+				identifier for this realm, not your passport's details.
 			</p>
-			{#if submittedIdentity}
-				<p class="mt-2 text-sm text-gray-600 dark:text-gray-400 max-w-md mx-auto">
-					Submitted to the realm as {submittedIdentity}; it is pending until a reviewer confirms it.
-				</p>
-			{/if}
-
 			<button
 				type="button"
-				onclick={goHome}
+				onclick={() => requestGoHome(ctx)}
 				class="mt-6 inline-flex items-center justify-center px-5 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 rounded-lg"
 			>
 				Go to My Dashboard
 			</button>
 		</div>
 
-	<!-- FAILED STATE -->
-	{:else if step === 'failed'}
+	{:else}
 		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-8 text-center">
-			<div class="w-16 h-16 mx-auto mb-4 bg-red-50 dark:bg-red-950 rounded-full flex items-center justify-center">
-				<svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-			</div>
-			<h2 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Verification Failed</h2>
-			<p class="text-gray-600 dark:text-gray-400 mb-6">Passport verification was not successful. Please try again.</p>
+			<h2 class="text-xl font-bold text-gray-900 dark:text-white mb-2">
+				{step === 'rejected' ? 'Not verified' : 'Something went wrong'}
+			</h2>
+			<p class="text-gray-600 dark:text-gray-400 mb-6">{message}</p>
 			<button
-				onclick={tryAgain}
-				class="px-6 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 rounded-lg transition-colors"
+				onclick={again}
+				class="px-6 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 rounded-lg"
 			>
-				Try Again
-			</button>
-		</div>
-
-	<!-- ERROR STATE -->
-	{:else if step === 'error'}
-		<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-8 text-center">
-			<div class="w-16 h-16 mx-auto mb-4 bg-red-50 dark:bg-red-950 rounded-full flex items-center justify-center">
-				<svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-			</div>
-			<h2 class="text-xl font-bold text-gray-900 dark:text-white mb-2">Error Occurred</h2>
-			<p class="text-gray-600 dark:text-gray-400 mb-6">{errorMessage}</p>
-			<button
-				onclick={tryAgain}
-				class="px-6 py-2.5 text-sm font-medium text-white bg-gray-800 hover:bg-gray-900 rounded-lg transition-colors"
-			>
-				Try Again
+				Try again
 			</button>
 		</div>
 	{/if}

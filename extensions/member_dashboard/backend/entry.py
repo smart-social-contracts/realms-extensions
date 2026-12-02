@@ -192,7 +192,7 @@ def get_citizenship_status(args: str) -> str:
                     logger.info(f"get_citizenship_status: human.identities = {identities_list}")
                     for identity in identities_list:
                         logger.info(f"get_citizenship_status: identity.type = {identity.type}")
-                        if identity.type == "passport":
+                        if identity.kind == "passport" and identity.status == "verified":
                             passport_verified = True
                             break
                 else:
