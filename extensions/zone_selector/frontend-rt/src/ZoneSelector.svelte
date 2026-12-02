@@ -203,10 +203,17 @@
 		if (!res.ok) console.warn('[zone_selector] me:', res.error);
 	}
 
+	/** Whether ``zone`` is an h3 cell the map can draw. A realm's land-use zones have ids of their own
+	 * ("russafa-residencial"), which h3-js does not refuse: it draws them all as one cell at 69°N, and the map
+	 * zoomed out to the pole to fit it, hiding the city's districts (València, 2 Dec 2026). */
+	function drawable(zone: any): boolean {
+		return !!(h3 && zone?.h3_index && h3.isValidCell(zone.h3_index));
+	}
+
 	function zonesGeoJson() {
 		const features: any[] = [];
 		for (const zone of zones) {
-			if (!h3 || !zone.h3_index) continue;
+			if (!drawable(zone)) continue;
 			try {
 				const boundary = h3.cellToBoundary(zone.h3_index, true);
 				features.push({
@@ -307,7 +314,7 @@
 		if (!map || !h3) return;
 		const coords: [number, number][] = [];
 		for (const zone of zones) {
-			if (!zone.h3_index) continue;
+			if (!drawable(zone)) continue;
 			try {
 				const [lat, lng] = h3.cellToLatLng(zone.h3_index);
 				coords.push([lng, lat]);
