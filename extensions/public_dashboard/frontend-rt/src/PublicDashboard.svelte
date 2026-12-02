@@ -7,7 +7,7 @@
 		resolvePublicAssetUrl,
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
-	import { activeLabel, realmStatus, registrationLabel } from './status';
+	import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -280,7 +280,7 @@
 	let kpiCards = $derived(
 		statusData
 			? [
-					{ label: 'Members', value: Number(statusData.users_count), color: '#3b82f6', icon: 'users' },
+					{ label: membersLabel(statusData), value: Number(statusData.users_count), color: '#3b82f6', icon: 'users' },
 					{ label: activeLabel(statusData.active_since, now / 1000), value: Number(statusData.active_count), color: '#6366f1', icon: 'users' },
 					{ label: 'Proposals', value: Number(statusData.proposals_count), color: '#f59e0b', icon: 'proposal' },
 					{ label: 'Votes', value: Number(statusData.votes_count), color: '#10b981', icon: 'vote' },
@@ -310,9 +310,11 @@
 	let stageTheme = $derived(STAGE_THEMES[realmStage] || STAGE_THEMES.alpha);
 	let stageLabel = $derived(localizedStageLabel(realmStage));
 	let stageDescription = $derived(localizedStageDescription(realmStage));
+	// A demo realm's simulated head count (realm_numbers.members_simulated) stands for the members everywhere on the page.
+	let members = $derived(memberCount(lifecycleData, statusData));
 	let stageProgressPct = $derived(
 		lifecycleData.critical_mass
-			? Math.min(100, Math.round((Number(lifecycleData.registered_users || statusData?.users_count || 0) / lifecycleData.critical_mass) * 100))
+			? Math.min(100, Math.round((members / lifecycleData.critical_mass) * 100))
 			: 0,
 	);
 	let registrationOpen = $derived(Boolean(statusData?.open_registration ?? realmData?.open_registration));
@@ -810,7 +812,7 @@
 
 			<!-- Codex-driven dashboard blocks -->
 			{#if dashboardSections.length > 0}
-				{@const registered = Number(lifecycleData.registered_users ?? statusData?.users_count ?? 0)}
+				{@const registered = members}
 				<div class="px-4 pb-6 lg:px-6">
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 						{#if dashboardSections.includes('migration_progress')}
@@ -853,7 +855,7 @@
 
 						{#if dashboardSections.includes('citizen_counter')}
 							<div class="bg-white rounded-lg border border-gray-200 shadow p-6">
-								<div class="text-sm font-medium text-gray-500 mb-2">{dashboardConfig.public?.citizen_counter?.label || 'Citizens onboarded'}</div>
+								<div class="text-sm font-medium text-gray-500 mb-2">{dashboardConfig.public?.citizen_counter?.label || 'Citizens onboarded'}{statusData?.users_simulated ? ' (simulated)' : ''}</div>
 								<div class="text-3xl font-bold text-gray-900">{Number(statusData?.users_count ?? lifecycleData.registered_users ?? 0).toLocaleString()}</div>
 							</div>
 						{/if}
@@ -936,9 +938,9 @@
 								</div>
 							</div>
 							<div class="realm-status-metric">
-								<div class="realm-status-metric-label">Members</div>
+								<div class="realm-status-metric-label">{membersLabel(statusData)}</div>
 								<div class="realm-status-metric-value">
-									{Number(lifecycleData.registered_users ?? statusData.users_count ?? 0).toLocaleString()}
+									{members.toLocaleString()}
 								</div>
 							</div>
 							{#if statusData.proposals_count != null}
@@ -963,7 +965,7 @@
 									<div>
 										<div style="font-size: 0.8rem; font-weight: 600; color: {stageTheme.text};">Path to next phase</div>
 										<div style="font-size: 0.85rem; color: #4b5563; margin-top: 4px;">
-											{Number(lifecycleData.registered_users ?? statusData.users_count ?? 0).toLocaleString()} of {Number(lifecycleData.critical_mass).toLocaleString()} members needed for the next phase
+											{members.toLocaleString()} of {Number(lifecycleData.critical_mass).toLocaleString()} members needed for the next phase
 										</div>
 									</div>
 									{#if stageProgressPct >= 1}
