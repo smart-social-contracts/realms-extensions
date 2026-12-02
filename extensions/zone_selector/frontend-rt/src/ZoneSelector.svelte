@@ -338,7 +338,8 @@
 				[minLng, minLat],
 				[maxLng, maxLat],
 			],
-			{ padding: 60, maxZoom: 8, duration: 0 },
+			// a city's districts are resolution-8 cells: at 8 they were specks on the region (València, 2 Dec 2026)
+			{ padding: 60, maxZoom: 13, duration: 0 },
 		);
 	}
 
