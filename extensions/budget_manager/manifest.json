@@ -41,5 +41,8 @@
     "allocation_rule_draft",
     "allocation_rule_propose",
     "treasury_configure"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

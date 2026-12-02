@@ -38,5 +38,8 @@
     "invite_revoke",
     "extension_list",
     "extension_set_access"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

@@ -272,5 +272,8 @@
         }
       }
     }
-  }
+  },
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

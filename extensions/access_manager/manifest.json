@@ -40,5 +40,8 @@
     "it": "Gestione Dipartimenti",
     "zh-CN": "部门管理",
     "ca-valencia": "Gestió de Departaments"
-  }
+  },
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

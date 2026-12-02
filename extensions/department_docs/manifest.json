@@ -100,5 +100,8 @@
     "admin"
   ],
   "show_in_sidebar": true,
-  "icon": "folder-open"
+  "icon": "folder-open",
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

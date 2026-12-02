@@ -27,5 +27,8 @@
     "user_import",
     "invite_create",
     "invite_list"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

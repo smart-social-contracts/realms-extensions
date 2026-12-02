@@ -42,5 +42,8 @@
     "admin"
   ],
   "show_in_sidebar": true,
-  "icon": "settings"
+  "icon": "settings",
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

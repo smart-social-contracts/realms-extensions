@@ -47,5 +47,8 @@
     "get_voting_settings",
     "get_submit_context",
     "get_bridge_verbs"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

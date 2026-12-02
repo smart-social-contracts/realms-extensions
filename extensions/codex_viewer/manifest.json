@@ -37,5 +37,8 @@
     "proposal_create",
     "me",
     "realm_info"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }
