@@ -1,6 +1,6 @@
 {
   "name": "zone_selector",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "ggg_api_version": 1,
   "operations": [
     "land_map",
