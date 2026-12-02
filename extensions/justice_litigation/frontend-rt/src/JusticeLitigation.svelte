@@ -284,6 +284,15 @@
 				target: String(p?.target || ''),
 				invoice: String(p?.invoice || ''),
 			})),
+			// The appeals against this verdict and how each ended (a realm before 29 Nov 2026 sends none).
+			appeals: ((v?.appeals ?? []) as any[]).map((a) => ({
+				id: String(a?.id ?? ''),
+				verdict: String(v?.id ?? ''),
+				status: String(a?.status || ''),
+				court: String(a?.court || ''),
+				decision: String(a?.decision || ''),
+				new_verdict: String(a?.new_verdict || ''),
+			})),
 		};
 	}
 
@@ -1205,9 +1214,35 @@
 
 							<section>
 								<h4 class="case-section-title">Appeals</h4>
-								<p class="text-sm text-gray-500 dark:text-gray-400">
-									Appeals are not listed in this version.
-								</p>
+								{#if d.verdicts?.some((v: any) => v.appeals?.length)}
+									<div class="case-list">
+										{#each d.verdicts.flatMap((v: any) => v.appeals ?? []) as a, i (a.id || i)}
+											<div>
+												<div class="case-meta">
+													<span class="font-medium text-gray-900 dark:text-white">{a.id}</span>
+													<span class="text-sm text-gray-700 dark:text-gray-300">
+														Against {a.verdict}{#if a.court}, to {a.court}{/if}
+													</span>
+													<span
+														class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {statusColor(a.status)}"
+													>
+														{statusLabel(a.status)}
+													</span>
+												</div>
+												{#if a.decision}
+													<p class="pre-line mt-2 text-sm text-gray-700 dark:text-gray-300">{a.decision}</p>
+												{/if}
+												{#if a.new_verdict}
+													<div class="case-meta mt-1 text-xs text-gray-500 dark:text-gray-400">
+														<span>Replaced by verdict {a.new_verdict}</span>
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{:else}
+									<p class="text-sm text-gray-500 dark:text-gray-400">No appeal.</p>
+								{/if}
 							</section>
 						{/if}
 
