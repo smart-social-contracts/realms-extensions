@@ -7,6 +7,7 @@
 		resolvePublicAssetUrl,
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
+	import { fallbackAvatar } from './avatar';
 	import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status';
 
 	let { ctx }: { ctx: any } = $props();
@@ -1140,7 +1141,7 @@
 					{#each latestUsers as user}
 						<div class="flex flex-col items-center">
 								<img
-									src={`https://api.dicebear.com/9.x/glass/svg?seed=${user.name || user.id}`}
+									src={fallbackAvatar(user.id || user.name)}
 									alt={user.name || user.id}
 									width="48"
 									height="48"
