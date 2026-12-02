@@ -2,4 +2,4 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/frontend-rt"
-node --experimental-strip-types --test src/verificator.test.ts
+node --experimental-strip-types --test src/request.test.ts
