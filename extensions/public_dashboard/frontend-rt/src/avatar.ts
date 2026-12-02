@@ -1,13 +1,15 @@
 /**
- * The picture of a member who has none: a square of 5 by 5 cells, mirrored left to right, in one gray on an off-white
- * ground, drawn from their principal. It needs no network: an avatar service would learn from every page view whose
- * avatar is shown. The realm's shell draws the same one (realms-gos src/lib/utils/avatar.ts), so a member looks the
- * same on this page as in the top bar.
+ * The picture of a member who has none, drawn here from their principal: no other site learns whose avatar is shown.
+ * A copy of the realm shell's (realms-gos src/realm_frontend/src/lib/utils/avatar.ts, ``fallbackAvatar``), so that a
+ * member looks the same on this page as in the top bar: change both together.
  */
 
-const GRAYS = ['#262626', '#404040', '#525252', '#737373'];
-const BACKGROUND = '#F5F5F4';
-const SIDE = 5;
+// Pairs of hues, in degrees, that always go well together: the two ends of an orb's gradient.
+const FAMILIES = [[265, 190], [300, 25], [220, 170], [250, 330], [160, 200], [10, 280], [200, 260], [20, 340],
+	[180, 120], [285, 220]];
+const ORBIT = 38; // the radius of the orbit, in a picture 100 wide
+const ARC = 48; // the length of the orbit drawn
+const AROUND = Math.round(2 * Math.PI * ORBIT);
 
 /** A 32-bit hash of ``text``: FNV-1a, then mixed so that every bit depends on every character. */
 function hash(text: string): number {
@@ -20,23 +22,59 @@ function hash(text: string): number {
 	return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** The pattern for ``seed``, the same everywhere, as an SVG data URL. */
+/** Numbers in [0, 1) drawn from ``seed`` (mulberry32): the same seed gives the same numbers everywhere. */
+function numbers(seed: number): () => number {
+	let a = seed;
+	return () => {
+		a = (a + 0x6d2b79f5) | 0;
+		let t = Math.imul(a ^ (a >>> 15), 1 | a);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/** The colour of ``hue`` (degrees), ``saturation`` and ``lightness`` (0 to 1), as #rrggbb. */
+function hex(hue: number, saturation: number, lightness: number): string {
+	const a = saturation * Math.min(lightness, 1 - lightness);
+	const channel = (n: number) => {
+		const k = (n + (((hue % 360) + 360) % 360) / 30) % 12;
+		const value = lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+		return Math.round(value * 255).toString(16).padStart(2, '0');
+	};
+	return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+/**
+ * The picture of a member who has none: a glass orb in a gradient of one of ``FAMILIES``, with a deep light and a
+ * bright one, a sheen, and an orbit with its satellite, all chosen and placed from ``seed`` (their principal). It is
+ * drawn here, an SVG data URL: no other site learns whose avatar is shown.
+ */
 export function fallbackAvatar(seed: string): string {
-	const h = hash(seed || 'anonymous');
-	const half = Math.ceil(SIDE / 2);
-	const cells = h & ((1 << (SIDE * half)) - 1) || 0b010101010101010; // never a blank square
-	const rects: string[] = [];
-	for (let row = 0; row < SIDE; row++) {
-		for (let col = 0; col < half; col++) {
-			if (!(cells & (1 << (row * half + col)))) continue;
-			for (const x of new Set([col, SIDE - 1 - col])) {
-				rects.push(`<rect x="${x + 1}" y="${row + 1}" width="1" height="1"/>`);
-			}
-		}
-	}
-	const gray = GRAYS[h >>> 30];
+	const next = numbers(hash(seed || 'anonymous'));
+	const [from, to] = FAMILIES[Math.floor(next() * FAMILIES.length)];
+	const shift = (next() - 0.5) * 30;
+	const angle = next() * 360;
+	const light = (hue: number, saturation: number, lightness: number, opacity: number) =>
+		`<circle cx="${(12 + next() * 76).toFixed(1)}" cy="${(12 + next() * 76).toFixed(1)}" ` +
+		`r="${(22 + next() * 10).toFixed(1)}" fill="${hex(hue, saturation, lightness)}" opacity="${opacity}"/>`;
+	const orbit = angle + 200; // degrees, where the arc starts
+	const end = (orbit * Math.PI) / 180 + ARC / ORBIT; // radians, where it ends and the satellite is
 	const svg =
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIDE + 2} ${SIDE + 2}" shape-rendering="crispEdges">` +
-		`<rect width="${SIDE + 2}" height="${SIDE + 2}" fill="${BACKGROUND}"/><g fill="${gray}">${rects.join('')}</g></svg>`;
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs>' +
+		`<linearGradient id="g" gradientTransform="rotate(${angle.toFixed(0)} .5 .5)">` +
+		`<stop offset="0" stop-color="${hex(from + shift, 0.85, 0.5)}"/>` +
+		`<stop offset="1" stop-color="${hex(to + shift, 0.9, 0.58)}"/></linearGradient>` +
+		'<radialGradient id="s" cx=".3" cy=".22" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".5"/>' +
+		'<stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>' +
+		'<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="11"/></filter>' +
+		'<filter id="glow" x="-2" y="-2" width="5" height="5"><feGaussianBlur stdDeviation="1.6"/></filter></defs>' +
+		'<rect width="100" height="100" fill="url(#g)"/><g filter="url(#soft)">' +
+		light(from + shift - 20, 0.9, 0.34, 0.75) +
+		light(to + shift + 25, 1, 0.68, 0.95) +
+		'</g><rect width="100" height="100" fill="url(#s)"/>' +
+		`<circle cx="50" cy="50" r="${ORBIT}" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1" ` +
+		`stroke-linecap="round" stroke-dasharray="${ARC} ${AROUND - ARC}" transform="rotate(${orbit.toFixed(0)} 50 50)"/>` +
+		`<g transform="translate(${(50 + ORBIT * Math.cos(end)).toFixed(1)} ${(50 + ORBIT * Math.sin(end)).toFixed(1)})">` +
+		'<circle r="3.2" fill="#fff" opacity=".7" filter="url(#glow)"/><circle r="1.5" fill="#fff"/></g></svg>';
 	return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
