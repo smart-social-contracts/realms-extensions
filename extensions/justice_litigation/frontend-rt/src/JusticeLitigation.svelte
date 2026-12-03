@@ -32,6 +32,21 @@
 	let meId = '';
 	let userProfile = $derived(can('dispute.view_all') ? 'admin' : 'member');
 	let totalCount = $derived(litigations.length);
+	// When the list was last read, for the refresh button's tooltip; and each case's status as its latest verdict
+	// tells it (resolution_query's case_status), so the list can say decided or appealed, not only accepted.
+	let loadedAt = $state(0);
+	let caseStatus = $state<Record<string, string>>({});
+	let counts = $derived.by(() => {
+		const c = { total: litigations.length, filed: 0, court: 0, decided: 0, appealed: 0 };
+		for (const lit of litigations) {
+			const stage = stageOf(lit);
+			if (stage === 'filed') c.filed++;
+			else if (stage === 'in court') c.court++;
+			else if (stage === 'decided') c.decided++;
+			else if (stage === 'appealed') c.appealed++;
+		}
+		return c;
+	});
 
 	function can(perm: string) {
 		return permissions.includes('all') || permissions.includes(perm);
@@ -385,6 +400,40 @@
 	}
 
 	let loadSeq = 0;
+	const MAX_ROWS = 5000;
+
+	/** Each case's status from the issued verdicts (newest first, so the latest verdict of a case wins). */
+	async function loadCaseStatus(seq: number) {
+		const found: Record<string, string> = {};
+		let from: number | null = null;
+		for (let page = 0; page < 20; page++) {
+			const res = await read('resolution_query', from ? { from, count: 500 } : { count: 500 });
+			for (const v of (res?.verdicts ?? []) as any[]) {
+				const id = String(v?.case || '');
+				if (id && !(id in found)) found[id] = String(v?.case_status || '');
+			}
+			from = typeof res?.next === 'number' ? res.next : null;
+			if (from == null) break;
+		}
+		if (seq === loadSeq) caseStatus = found;
+	}
+
+	/** Where a dispute stands: filed (waiting), in court, decided or appealed. */
+	function stageOf(lit: { status: string; case_id: string }) {
+		if (lit.status !== 'accepted') return lit.status === 'filed' ? 'filed' : lit.status;
+		const cs = caseStatus[lit.case_id] || '';
+		if (cs === 'appealed') return 'appealed';
+		if (cs === 'verdict_issued' || cs === 'final' || cs === 'closed') return 'decided';
+		return 'in court';
+	}
+
+	function ago(ms: number) {
+		if (!ms) return '';
+		const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+		if (s < 60) return 'just now';
+		const m = Math.round(s / 60);
+		return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+	}
 
 	async function loadLitigations(append = false) {
 		const seq = ++loadSeq;
@@ -404,12 +453,17 @@
 			if (seq !== loadSeq) return;
 			let rows: any[];
 			if (can('dispute.view_all')) {
-				const res = await read('dispute_list_all', {
-					from: append && nextFromId != null ? nextFromId : 1,
-					count: 100,
-				});
-				rows = ((res?.disputes ?? []) as any[]).map(toRow);
-				nextFromId = typeof res?.next === 'number' ? res.next : null;
+				// every page at once, up to MAX_ROWS: the counts above the list are of all the cases, not of the
+				// first page (243 cases read "Total cases: 100", 3 Dec 2026)
+				rows = [];
+				let from: number | null = append && nextFromId != null ? nextFromId : 1;
+				while (from != null && rows.length < MAX_ROWS) {
+					const res = await read('dispute_list_all', { from, count: 500 });
+					rows.push(...((res?.disputes ?? []) as any[]).map(toRow));
+					from = typeof res?.next === 'number' ? res.next : null;
+				}
+				nextFromId = from;
+				void loadCaseStatus(seq);
 			} else {
 				rows = await loadMine();
 				nextFromId = null;
@@ -417,6 +471,7 @@
 			if (seq !== loadSeq) return;
 			litigations = append ? [...litigations, ...rows] : rows;
 			hasMore = nextFromId != null;
+			loadedAt = Date.now();
 			if (!append && selectedCase) {
 				const fresh = rows.find((r) => r.id === selectedCase.id);
 				void openCase(fresh ?? selectedCase);
@@ -712,6 +767,46 @@
 </script>
 
 <style>
+	/* the refresh icon at the end of the tab row (the user, 3 Dec 2026: option A) */
+	.refresh-icon {
+		align-self: center;
+		width: 32px;
+		height: 32px;
+		margin-bottom: 4px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 9999px;
+		border: 1px solid #e5e7eb;
+		background: #fff;
+		color: #4b5563;
+		cursor: pointer;
+		flex-shrink: 0;
+	}
+	.refresh-icon:hover:not(:disabled) {
+		background: #f9fafb;
+		color: #111827;
+	}
+	.refresh-icon:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.count-chip {
+		border: 1px solid #e5e7eb;
+		border-radius: 9999px;
+		padding: 2px 10px;
+		background: #fafafa;
+	}
+	.count-chip b {
+		color: #111827;
+	}
+	:global(.dark) .refresh-icon,
+	:global(.dark) .count-chip {
+		background: transparent;
+		border-color: #374151;
+		color: #d1d5db;
+	}
+
 	.chrome-btn {
 		display: inline-flex;
 		align-items: center;
@@ -890,36 +985,6 @@
 			</h1>
 			<p class="text-sm text-gray-500 dark:text-gray-400 mt-1">{extensionDescription}</p>
 		</div>
-		<button
-			class="chrome-btn self-start"
-			onclick={() => loadLitigations()}
-			disabled={loading}
-			title={loading ? 'Loading' : 'Refresh'}
-			aria-label={loading ? 'Loading' : 'Refresh'}
-		>
-			{#if loading}
-				<svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">
-					<circle
-						class="opacity-25"
-						cx="12"
-						cy="12"
-						r="10"
-						stroke="currentColor"
-						stroke-width="4"
-					></circle>
-					<path
-						class="opacity-75"
-						fill="currentColor"
-						d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-					></path>
-				</svg>
-			{:else}
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-				</svg>
-			{/if}
-			<span class="chrome-label">{loading ? 'Loading…' : 'Refresh'}</span>
-		</button>
 	</div>
 
 	{#if error && !loading}
@@ -952,13 +1017,12 @@
 		</div>
 	{:else}
 		<!-- Info bar (desktop chrome; hidden on narrow so cases win the page) -->
-		<div class="mb-4 hidden sm:flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
-			<span>
-				Profile: <span class="font-semibold capitalize">{userProfile}</span>
-			</span>
-			<span>
-				Total cases: <span class="font-semibold">{totalCount}</span>
-			</span>
+		<div class="mb-4 hidden sm:flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400" data-testid="case-counts">
+			<span class="count-chip"><b>{counts.total}</b> {counts.total === 1 ? 'case' : 'cases'}{hasMore ? '+' : ''}</span>
+			<span class="count-chip"><b>{counts.filed}</b> filed</span>
+			<span class="count-chip"><b>{counts.court}</b> in court</span>
+			<span class="count-chip"><b>{counts.decided}</b> decided</span>
+			<span class="count-chip"><b>{counts.appealed}</b> appealed</span>
 		</div>
 
 		<!-- Tabs: icon-only on a narrow viewport -->
@@ -1031,6 +1095,19 @@
 					/>
 				</svg>
 				<span class="chrome-label">Statistics</span>
+			</button>
+			<span class="flex-1"></span>
+			<button
+				class="refresh-icon"
+				onclick={() => loadLitigations()}
+				disabled={loading}
+				title={loadedAt ? `Refresh · updated ${ago(loadedAt)}` : 'Refresh'}
+				aria-label="Refresh"
+				data-testid="refresh"
+			>
+				<svg class="w-4 h-4 {loading ? 'animate-spin' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />
+				</svg>
 			</button>
 		</div>
 
@@ -1336,8 +1413,8 @@
 											{lit.case_title || '(untitled)'}
 										</span>
 									</button>
-									<span class="shrink-0 text-xs font-medium {statusColor(lit.status)} px-2 py-0.5">
-										{statusLabel(lit.status)}
+									<span class="shrink-0 text-xs font-medium {statusColor(stageOf(lit) === 'decided' ? 'final' : stageOf(lit) === 'in court' ? 'accepted' : stageOf(lit))} px-2 py-0.5">
+										{statusLabel(stageOf(lit))}
 									</span>
 								</div>
 								{#if lit.case_id}
@@ -1417,9 +1494,9 @@
 										</td>
 										<td class="px-4 py-3">
 											<span
-												class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {statusColor(lit.status)}"
+												class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {statusColor(stageOf(lit) === 'decided' ? 'final' : stageOf(lit) === 'in court' ? 'accepted' : stageOf(lit))}"
 											>
-												{statusLabel(lit.status)}
+												{statusLabel(stageOf(lit))}
 											</span>
 										</td>
 										<td class="px-4 py-3 font-mono text-xs text-gray-600 dark:text-gray-400">
