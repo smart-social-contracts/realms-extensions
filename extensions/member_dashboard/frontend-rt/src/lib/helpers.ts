@@ -29,18 +29,21 @@ export type RealmNotification = {
 	title?: string;
 	body?: string;
 	sender?: string;
-	/** The realm's card of the sender: their name and the seats they hold (notification_list's ``from``). */
+	/** The realm's card of the sender (notification_list's ``from``): kind, name, a member's seats, ``by``. */
 	from?: SenderCard;
 	at?: number;
 	read?: boolean;
 };
 
-export type SenderCard = { name?: string; seats?: string[] } | null;
+export type SenderCard = { kind?: string; name?: string; seats?: string[]; by?: string } | null;
 
-/** "Laia Ferrer · Head of Economy": the sender's name, then their seats; empty when the realm gave no card. */
+/** "Laia Ferrer · Head of Economy" (a member), "Economy · Laia Ferrer" (from an office), "València" (a realm),
+ * "Russafa" (a quarter); empty when the realm gave no card. */
 export function senderName(card: SenderCard | undefined): string {
 	if (!card) return '';
 	const name = (card.name || '').trim();
+	if (card.kind === 'office') return [name, (card.by || '').trim()].filter(Boolean).join(' · ');
+	if (card.kind === 'realm' || card.kind === 'quarter') return name || (card.kind === 'realm' ? 'Realm' : 'Quarter');
 	const seats = (card.seats || []).map((s) => s.trim()).filter(Boolean).join(', ');
 	return [name, seats].filter(Boolean).join(' · ');
 }

@@ -251,6 +251,13 @@ describe('a message says who sent it', () => {
 		assert.equal(row.sender, 'n7rwu-6c');
 	});
 
+	it('names an office and who sent it, a realm and a quarter', () => {
+		assert.equal(senderName({ kind: 'office', name: 'Economy', by: 'Laia Ferrer' }), 'Economy · Laia Ferrer');
+		assert.equal(senderName({ kind: 'realm', name: 'València' }), 'València');
+		assert.equal(senderName({ kind: 'realm', name: '' }), 'Realm');
+		assert.equal(senderName({ kind: 'quarter', name: 'Russafa' }), 'Russafa');
+	});
+
 	it('is empty without a card (a realm before the card, or its own canister), so the principal shows', () => {
 		assert.equal(senderName(null), '');
 		assert.equal(senderName(undefined), '');
