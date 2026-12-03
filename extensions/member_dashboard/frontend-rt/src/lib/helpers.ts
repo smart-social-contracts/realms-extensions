@@ -29,9 +29,21 @@ export type RealmNotification = {
 	title?: string;
 	body?: string;
 	sender?: string;
+	/** The realm's card of the sender: their name and the seats they hold (notification_list's ``from``). */
+	from?: SenderCard;
 	at?: number;
 	read?: boolean;
 };
+
+export type SenderCard = { name?: string; seats?: string[] } | null;
+
+/** "Laia Ferrer · Head of Economy": the sender's name, then their seats; empty when the realm gave no card. */
+export function senderName(card: SenderCard | undefined): string {
+	if (!card) return '';
+	const name = (card.name || '').trim();
+	const seats = (card.seats || []).map((s) => s.trim()).filter(Boolean).join(', ');
+	return [name, seats].filter(Boolean).join(' · ');
+}
 
 function capitalize(s: string): string {
 	return s ? s[0].toUpperCase() + s.slice(1) : s;
@@ -85,6 +97,7 @@ export function notificationFromRealm(n: RealmNotification) {
 		title: n.title,
 		message: n.body,
 		sender: n.sender,
+		sender_name: senderName(n.from),
 		timestamp_ms: (n.at ?? 0) * 1000,
 		read: Boolean(n.read),
 	};
