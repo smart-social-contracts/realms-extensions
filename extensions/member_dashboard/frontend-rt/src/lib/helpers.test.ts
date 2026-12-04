@@ -14,6 +14,8 @@ import {
 	decimalsBySymbol,
 	invoiceFromRealm,
 	membershipStatus,
+	notificationFromRealm,
+	senderName,
 } from './helpers.ts';
 
 const agoraInstalled = ['member_dashboard', 'welcome', 'voting', 'role_manager'];
@@ -235,5 +237,30 @@ describe('the passport row reads the member identities from me', () => {
 		const source = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
 		assert.match(source, /citizenship\.passport_verified/);
 		assert.match(source, /citizenship_passport_verified_hint/);
+	});
+});
+
+describe('a message says who sent it', () => {
+	it('names the sender and their seats, as notification_list gives them in from', () => {
+		assert.equal(senderName({ name: 'Laia Ferrer', seats: ['Head of Economy'] }), 'Laia Ferrer · Head of Economy');
+		assert.equal(senderName({ name: 'Pau Ribes', seats: ['Head of Infrastructure', 'Judge'] }),
+			'Pau Ribes · Head of Infrastructure, Judge');
+		assert.equal(senderName({ name: 'Marina', seats: [] }), 'Marina');
+		const row = notificationFromRealm({ id: 'N-1', sender: 'n7rwu-6c', from: { name: 'Laia Ferrer', seats: ['Head of Economy'] } });
+		assert.equal(row.sender_name, 'Laia Ferrer · Head of Economy');
+		assert.equal(row.sender, 'n7rwu-6c');
+	});
+
+	it('names an office and who sent it, a realm and a quarter', () => {
+		assert.equal(senderName({ kind: 'office', name: 'Economy', by: 'Laia Ferrer' }), 'Economy · Laia Ferrer');
+		assert.equal(senderName({ kind: 'realm', name: 'València' }), 'València');
+		assert.equal(senderName({ kind: 'realm', name: '' }), 'Realm');
+		assert.equal(senderName({ kind: 'quarter', name: 'Russafa' }), 'Russafa');
+	});
+
+	it('is empty without a card (a realm before the card, or its own canister), so the principal shows', () => {
+		assert.equal(senderName(null), '');
+		assert.equal(senderName(undefined), '');
+		assert.equal(notificationFromRealm({ id: 'N-2', sender: 'n7rwu-6c' }).sender_name, '');
 	});
 });

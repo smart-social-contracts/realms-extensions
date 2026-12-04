@@ -37,6 +37,7 @@
 		message?: string;
 		body?: string;
 		sender?: string;
+		sender_name?: string;
 		timestamp_ms?: number;
 		read?: boolean;
 	};
@@ -62,8 +63,11 @@
 		return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 	}
 
-	/** Who a message is from. The realm's own notices come from its canister: say so, not its id. */
-	function senderLabel(sender: string | undefined): string {
+	/** Who a message is from: the name and seat the realm gives ("Laia Ferrer · Head of Economy"); else the realm's own
+	 * notices, which come from its canister, say so, not its id; else the sender's principal. */
+	function senderLabel(notif: NotificationItem): string {
+		if (notif.sender_name) return notif.sender_name;
+		const sender = notif.sender;
 		if (!sender) return '—';
 		return sender.endsWith('-cai') ? t('notification_from_realm') : sender;
 	}
@@ -611,7 +615,7 @@
 														</div>
 													</div>
 													<div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-														{senderLabel(notif.sender)} · {formatRelativeTime(notif.timestamp_ms || 0)}
+														{senderLabel(notif)} · {formatRelativeTime(notif.timestamp_ms || 0)}
 													</div>
 												</div>
 												<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -705,7 +709,7 @@
 												</td>
 												<td
 													class="hidden px-3 py-3 align-top text-xs whitespace-nowrap text-gray-500 md:table-cell dark:text-gray-400"
-													>{senderLabel(notif.sender)}</td
+													>{senderLabel(notif)}</td
 												>
 												<td
 													class="hidden px-3 py-3 align-top text-xs whitespace-nowrap text-gray-400 sm:table-cell dark:text-gray-500"
