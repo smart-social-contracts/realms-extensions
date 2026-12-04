@@ -525,9 +525,17 @@
 								{t('citizenship_passport_done')}
 							</span>
 						{:else}
-							<Button tone="secondary" size="sm" onclick={() => handleCitizenshipAction('verify_passport')}>
-								{t('citizenship_verify_passport')}
-							</Button>
+							<div class="flex shrink-0 items-center gap-2">
+								<span
+									data-testid="passport-unverified"
+									class="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+								>
+									{t('citizenship_passport_unverified')}
+								</span>
+								<Button tone="secondary" size="sm" onclick={() => handleCitizenshipAction('verify_passport')}>
+									{t('citizenship_verify_passport')}
+								</Button>
+							</div>
 						{/if}
 					</div>
 					{/if}

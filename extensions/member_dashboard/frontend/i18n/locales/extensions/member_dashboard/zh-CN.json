@@ -18,6 +18,7 @@
   "citizenship_invoice_todo": "待支付",
   "citizenship_invoice_paid": "发票已付",
   "citizenship_passport_verified": "护照已验证",
+  "citizenship_passport_unverified": "未验证",
   "citizenship_total_invoices": "发票",
   "citizenship_paid_invoices": "已付",
   "citizenship_yes": "是",

@@ -18,6 +18,7 @@
   "citizenship_invoice_todo": "À payer",
   "citizenship_invoice_paid": "Facture payée",
   "citizenship_passport_verified": "Passeport vérifié",
+  "citizenship_passport_unverified": "Non vérifié",
   "citizenship_total_invoices": "Factures",
   "citizenship_paid_invoices": "Payées",
   "citizenship_yes": "Oui",
