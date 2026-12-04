@@ -15,6 +15,12 @@ A simulated member's principal has the shape of a self-authenticating id (29 byt
 canister's id, the seed and the member's index, not from a public key: no key exists for it, so nobody can sign as
 it. Its index is the canister's population when it is added, so the members of one canister and one seed are always
 the same ones.
+
+Members someone can act as come from outside instead (``import_members``): their principals are made from public keys
+whose private halves the caller holds, such as the geister swarm's, which derives a key from a seed and an index. The
+sandbox cannot make such a principal itself (no hashlib, and an Ed25519 key in pure Python is far too slow for a
+message), so the caller sends the rows and this only adds them, as the capital's ``quarter_extension_call`` does for a
+quarter that has no administrator of its own.
 """
 
 TASK = "demo_simulator"
@@ -187,6 +193,26 @@ def run_batch(batch_size=DEFAULTS["batch_size"], target=0, seed=DEFAULTS["seed"]
              for i in range(n)]
     added = call("user_import", users=users)["added"]
     return {"success": True, "status": "ok", "population": population + added, "target": goal, "added": added}
+
+
+def import_members(users=None):
+    """Add ``users``, a list of ``{"user", "nickname"}`` the caller made (at most ``BATCH_MAX``), in one user_import:
+    all of them or, if one is already a member or listed twice, none. Returns ``added`` and this canister's
+    ``population`` after it. A schedule of keyless members (``toggle``) is not touched: a quarter filled this way
+    is not given one."""
+    users = list(users or [])
+    if not users:
+        raise ValueError("import_members: no users")
+    if len(users) > BATCH_MAX:
+        raise ValueError("import_members: %d users, at most %d in one message" % (len(users), BATCH_MAX))
+    rows = []
+    for u in users:
+        if not isinstance(u, dict) or not isinstance(u.get("user"), str) or not u["user"]:
+            raise ValueError("import_members: each user is {\"user\": principal, \"nickname\": text}")
+        rows.append({"user": u["user"], "nickname": str(u.get("nickname") or "")})
+    added = call("user_import", users=rows)["added"]
+    own, population, capacity = here()
+    return {"success": True, "added": added, "population": population, "capacity": capacity}
 
 
 def get_status():
