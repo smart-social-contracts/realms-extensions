@@ -1,9 +1,9 @@
 {
   "name": "demo_simulator",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "runtime": "sandboxed",
   "backend": true,
-  "description": "Fill a demo realm with simulated members: in batches, on a schedule, until each quarter holds as many as it should. The members hold no keys, so nobody can act as them.",
+  "description": "Fill a demo realm with simulated members: in batches, on a schedule, until each quarter holds as many as it should. Those members hold no keys; members whose keys a caller holds (the geister swarm's) are imported as rows it sends.",
   "author": "Realms Team",
   "categories": [
     "other"
