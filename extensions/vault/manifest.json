@@ -62,5 +62,8 @@
     "get_transactions",
     "get_active_tokens",
     "list_subaccounts"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

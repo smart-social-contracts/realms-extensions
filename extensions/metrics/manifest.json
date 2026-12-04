@@ -39,5 +39,8 @@
   },
   "icon": "chart-bar",
   "doc_url": null,
-  "show_in_sidebar": true
+  "show_in_sidebar": true,
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

@@ -35,5 +35,8 @@
     "tax_policy_propose",
     "tax_assess",
     "tax_declare"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }

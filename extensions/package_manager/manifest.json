@@ -23,5 +23,8 @@
     "fr": "Gestionnaire de Paquets",
     "it": "Gestore Pacchetti",
     "ca-valencia": "Gestor de Paquets"
-  }
+  },
+  "screenshots": [
+    "screenshots/01-overview.png"
+  ]
 }

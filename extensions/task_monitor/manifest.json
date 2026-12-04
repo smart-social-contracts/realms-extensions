@@ -30,5 +30,8 @@
     "task_run",
     "task_cancel",
     "task_delete"
+  ],
+  "screenshots": [
+    "screenshots/01-overview.png"
   ]
 }
