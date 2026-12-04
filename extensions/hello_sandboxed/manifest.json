@@ -1,6 +1,7 @@
 {
   "name": "hello_sandboxed",
-  "version": "1.0.0",
+  "version": "1.0.1",
+  "backend": true,
   "description": "Example extension showing how a restricted view talks to the rest of the realm: try a greeting, a notification, navigation, and a confirmation dialog.",
   "author": "Realms Team",
   "runtime": "sandboxed",
