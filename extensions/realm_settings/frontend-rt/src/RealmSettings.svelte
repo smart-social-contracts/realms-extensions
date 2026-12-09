@@ -6,6 +6,8 @@
 	import TrustPolicyPanel from './TrustPolicyPanel.svelte';
 	import DepartmentTablePanel from './DepartmentTablePanel.svelte';
 	import JournalSigningPanel from './JournalSigningPanel.svelte';
+	import DirectoryPanel from './DirectoryPanel.svelte';
+	import { directorySettingOf } from './directory';
 	import TimeZonePanel from './TimeZonePanel.svelte';
 	import { journalSigningOf, type JournalSigning } from './journalSigning';
 	import { loadExtensionI18n } from './lib/i18n';
@@ -54,6 +56,9 @@
 	let realmSettingsTimezone = $state(UTC);
 	let realmSettingsJournalSigning = $state<JournalSigning>('on_request');
 	let realmSettingsOpenRegistration = $state(false);
+	// Off the registries' directory and globe (realms-gos Realm.unlisted); offered only where the realm reports it.
+	let realmSettingsUnlisted = $state(false);
+	let directoryShown = $state(false);
 	let realmSettingsAiAssistantEnabled = $state(true);
 	let realmSettingsFileRegistryId = $state('');
 	let realmSettingsMarketplaceId = $state('');
@@ -159,6 +164,7 @@
 				'journal_signing',
 				'open_registration',
 				'ai_assistant_enabled',
+				'unlisted',
 			],
 		},
 		{ op: 'realm_configure_branding', keys: ['logo_url', 'background_image_url', 'primary_color'] },
@@ -183,6 +189,7 @@
 			primary_color: realmSettingsPrimaryColor,
 			open_registration: realmSettingsOpenRegistration,
 			ai_assistant_enabled: realmSettingsAiAssistantEnabled,
+			unlisted: realmSettingsUnlisted,
 			accounting_currency: realmSettingsCurrency.trim(),
 			accounting_currency_decimals: Number(realmSettingsCurrencyDecimals),
 			token_canister_id: realmSettingsTokenCanisterId.trim(),
@@ -283,6 +290,7 @@
 					? realm.primary_color
 					: '#3b82f6';
 			realmSettingsOpenRegistration = !!realm.open_registration;
+			({ shown: directoryShown, unlisted: realmSettingsUnlisted } = directorySettingOf(realm));
 			realmSettingsAiAssistantEnabled = realm.ai_assistant_enabled !== false;
 			realmSettingsFileRegistryId = realm.file_registry_canister_id || '';
 			realmSettingsMarketplaceId = realm.marketplace_canister_id || '';
@@ -817,6 +825,15 @@
 				</div>
 			</div>
 		</section>
+
+		{#if directoryShown}
+			<DirectoryPanel
+				bind:unlisted={realmSettingsUnlisted}
+				direct={governanceAppliesDirectly}
+				policy={governancePolicyLabel}
+				governedBy={governanceGovernedBy}
+			/>
+		{/if}
 
 		<!-- Registration & features -->
 		<section class="bg-white py-4 mb-6 sm:shadow-sm sm:rounded-lg sm:p-6">

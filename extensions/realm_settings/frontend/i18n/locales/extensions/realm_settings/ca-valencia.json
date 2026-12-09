@@ -40,5 +40,11 @@
   "journal_signing_on_request_note": "No costa res fins que algú ho demana, i com a màxim una signatura al dia.",
   "journal_signing_daily_note": "Una signatura al dia: uns 9,5 bilions de cicles a l'any. En canviar a este mode se signen, una vegada, tots els dies fets des de l'últim signat: unes 12 signatures (0,3 bilions de cicles) per a un any sense cap.",
   "journal_signing_applies_now": "Un canvi s'aplica tan prompte com guardes.",
-  "journal_signing_needs_vote": "Un canvi el governa {department} (política {policy}): en guardar es presenta una proposta, i s'aplica quan s'accepta."
+  "journal_signing_needs_vote": "Un canvi el governa {department} (política {policy}): en guardar es presenta una proposta, i s'aplica quan s'accepta.",
+  "section_directory": "Directori",
+  "section_directory_desc": "Si este regne apareix en el directori de regnes i en el globus dels llocs que el llisten.",
+  "directory_unlisted": "No llistat",
+  "directory_unlisted_note": "Mantindre el regne fora del directori i del globus. No és privat: qualsevol persona amb la seua adreça encara pot obrir-lo, i unir-s'hi com el regne ho permeta.",
+  "directory_applies_now": "Un canvi s'aplica tan prompte com guardes.",
+  "directory_needs_vote": "Un canvi el governa {department} (política {policy}): en guardar es presenta una proposta, i s'aplica quan s'accepta."
 }
