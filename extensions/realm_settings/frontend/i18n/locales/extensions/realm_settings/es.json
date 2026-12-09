@@ -40,5 +40,11 @@
   "journal_signing_on_request_note": "No cuesta nada hasta que alguien lo pide, y como mucho una firma al día.",
   "journal_signing_daily_note": "Una firma al día: unos 9,5 billones de ciclos al año. Al cambiar a este modo se firman, una vez, todos los días hechos desde el último firmado: unas 12 firmas (0,3 billones de ciclos) por un año sin ninguna.",
   "journal_signing_applies_now": "Un cambio se aplica en cuanto guardas.",
-  "journal_signing_needs_vote": "Un cambio lo gobierna {department} (política {policy}): al guardar se presenta una propuesta, y se aplica cuando se acepta."
+  "journal_signing_needs_vote": "Un cambio lo gobierna {department} (política {policy}): al guardar se presenta una propuesta, y se aplica cuando se acepta.",
+  "section_directory": "Directorio",
+  "section_directory_desc": "Si este reino aparece en el directorio de reinos y en el globo de los sitios que lo listan.",
+  "directory_unlisted": "No listado",
+  "directory_unlisted_note": "Mantener el reino fuera del directorio y del globo. No es privado: cualquiera con su dirección puede abrirlo y unirse según lo permita el reino.",
+  "directory_applies_now": "Un cambio se aplica en cuanto guardas.",
+  "directory_needs_vote": "Un cambio lo gobierna {department} (política {policy}): al guardar se presenta una propuesta, y se aplica cuando se acepta."
 }

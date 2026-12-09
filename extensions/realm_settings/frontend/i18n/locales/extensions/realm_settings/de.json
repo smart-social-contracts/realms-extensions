@@ -40,5 +40,11 @@
   "journal_signing_on_request_note": "Kostet nichts, bis jemand darum bittet, und höchstens eine Signatur pro Tag.",
   "journal_signing_daily_note": "Eine Signatur pro Tag: rund 9,5 Billionen Cycles im Jahr. Beim Wechsel werden einmalig alle Tage signiert, die seit dem zuletzt signierten entstanden sind: etwa 12 Signaturen (0,3 Billionen Cycles) für ein Jahr ohne Signatur.",
   "journal_signing_applies_now": "Eine Änderung gilt, sobald du speicherst.",
-  "journal_signing_needs_vote": "Eine Änderung unterliegt {department} (Richtlinie {policy}): Beim Speichern wird ein Vorschlag eingereicht, und sie gilt, sobald er angenommen ist."
+  "journal_signing_needs_vote": "Eine Änderung unterliegt {department} (Richtlinie {policy}): Beim Speichern wird ein Vorschlag eingereicht, und sie gilt, sobald er angenommen ist.",
+  "section_directory": "Verzeichnis",
+  "section_directory_desc": "Ob dieses Realm im Realm-Verzeichnis und auf dem Globus der Seiten erscheint, die es aufführen.",
+  "directory_unlisted": "Nicht gelistet",
+  "directory_unlisted_note": "Das Realm aus dem Verzeichnis und vom Globus fernhalten. Es ist nicht privat: Wer seine Adresse kennt, kann es weiterhin öffnen und beitreten, soweit das Realm es erlaubt.",
+  "directory_applies_now": "Eine Änderung gilt, sobald du speicherst.",
+  "directory_needs_vote": "Eine Änderung unterliegt {department} (Richtlinie {policy}): Beim Speichern wird ein Vorschlag eingereicht, und sie gilt, sobald er angenommen ist."
 }
