@@ -1,7 +1,7 @@
 import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as PDFLib from 'pdf-lib';
-import { TOO_LONG, dataUrlImage, loadLogoBytes, renderLetterPdf } from './letterPdf.ts';
+import { TOO_LONG, accentOf, contrastOnWhite, dataUrlImage, loadLogoBytes, renderLetterPdf } from './letterPdf.ts';
 import { letterExpiry, unprintable } from './letterSettings.ts';
 import { LETTER_LANGUAGES, letterText, type LetterLanguage } from './letterText.ts';
 
@@ -44,6 +44,19 @@ describe('the letter fits one A4 page', () => {
 
 	it('is refused, not cut, when the address leaves no room', async () => {
 		await assert.rejects(render('Maria Sample', 'One more line\n'.repeat(40)), { message: TOO_LONG });
+	});
+});
+
+describe('the colour', () => {
+	it('is the realm\'s, and a realm with none prints in black', () => {
+		assert.deepEqual(accentOf('#990000'), [0.6, 0, 0]);
+		for (const none of [undefined, '', 'red', '#12']) assert.equal(accentOf(none), null);
+	});
+
+	it('is darkened until it reads on white', () => {
+		for (const light of ['#ffffff', '#ffd700', '#7fffd4', '#ff0000']) {
+			assert.ok(contrastOnWhite(accentOf(light)!) >= 4.5, light);
+		}
 	});
 });
 

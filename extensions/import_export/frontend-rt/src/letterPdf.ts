@@ -11,7 +11,26 @@ export type LetterBranding = {
 	realmName: string;
 	logoBytes?: Uint8Array | null;
 	logoMime?: string;
+	/** The realm's colour for the headings and the code's box, red, green and blue from 0 to 1; null prints them black. */
+	accent?: Rgb | null;
 };
+
+export type Rgb = [number, number, number];
+
+/** ``hex``, a realm's main colour, dark enough to read on white and on a black and white print; null for no colour. */
+export function accentOf(hex: string | undefined): Rgb | null {
+	const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex ?? '').trim());
+	if (!match) return null;
+	let color = match.slice(1).map((part) => parseInt(part, 16) / 255) as Rgb;
+	while (contrastOnWhite(color) < 4.5) color = color.map((part) => part * 0.95) as Rgb;
+	return color;
+}
+
+/** The WCAG contrast of ``color`` on white: 4.5 is the least for text. */
+export function contrastOnWhite(color: Rgb): number {
+	const [r, g, b] = color.map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)) as Rgb;
+	return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
 
 /** A letter with its words, ready to draw. */
 export type PrintableLetter = MintedLetter & { text: LetterText };
@@ -107,7 +126,7 @@ function layOutLetter(letter, branding, logo, fonts, colors, size) {
     }
   };
   const listed = (marks, items) => items.forEach((item, i) => {
-    put(marks[i], margin, y - leading, fonts.bold, size);
+    put(marks[i], margin, y - leading, fonts.bold, size, colors.accent);
     write(item, fonts.regular, size, margin + 16, width - 16, leading);
     y -= 3;
   });
@@ -144,20 +163,22 @@ function layOutLetter(letter, branding, logo, fonts, colors, size) {
   put(text.date, pageWidth - margin - dateWidth, middle - 6, fonts.regular, size);
   const nameLines = wrapLetterLines(branding.realmName || 'Realm', fonts.bold, 18, pageWidth - margin - dateWidth - 16 - nameX);
   nameLines.forEach((line, i) => put(line, nameX, middle - 6 + ((nameLines.length - 1) / 2 - i) * 21, fonts.bold, 18));
-  y = headTop - Math.max(headHeight, nameLines.length * 21) - 14;
+  const ruleY = headTop - Math.max(headHeight, nameLines.length * 21) - 8;
+  draws.push((page) => page.drawRectangle({ x: margin, y: ruleY, width: width, height: 1.5, color: colors.accent }));
+  y = ruleY - 12;
 
   write(letter.name || letter.id || '', fonts.bold, size + 1, margin, width * 0.6, leading);
   write(letter.address, fonts.regular, size, margin, width * 0.6, leading);
   y -= 18;
 
-  write(text.subject, fonts.bold, size + 3, margin, width, (size + 3) * 1.3);
+  write(text.subject, fonts.bold, size + 3, margin, width, (size + 3) * 1.3, colors.accent);
   y -= 8;
   write(text.greeting, fonts.regular, size, margin, width, leading);
   y -= 6;
   write(text.intro, fonts.regular, size, margin, width, leading);
   y -= 12;
 
-  write(text.stepsTitle, fonts.bold, size + 1, margin, width, leading);
+  write(text.stepsTitle, fonts.bold, size + 1, margin, width, leading, colors.accent);
   y -= 4;
   listed(text.steps.map((s, i) => i + 1 + '.'), text.steps);
   y -= 10;
@@ -168,7 +189,7 @@ function layOutLetter(letter, branding, logo, fonts, colors, size) {
   const boxBottom = y - qrSize;
   const boxTop = y;
   draws.push((page) => page.drawRectangle({
-    x: margin, y: boxBottom, width: boxWidth, height: qrSize, borderColor: colors.ink, borderWidth: 1.25, color: colors.paper,
+    x: margin, y: boxBottom, width: boxWidth, height: qrSize, borderColor: colors.accent, borderWidth: 1.25, color: colors.paper,
   }));
   put(text.codeLabel, margin + 16, boxTop - 30, fonts.regular, 10.5);
   const code = String(letter.code || '');
@@ -184,7 +205,7 @@ function layOutLetter(letter, branding, logo, fonts, colors, size) {
   listed(text.notes.map(() => '\\u2022'), text.notes);
   y -= 14;
 
-  write(text.office, fonts.bold, size, margin, width, leading);
+  write(text.office, fonts.bold, size, margin, width, leading, colors.accent);
   write(text.contact, fonts.regular, size, margin, width, leading);
 
   const foot = text.elsewhere.map((s) => wrapLetterLines(s, fonts.regular, 8, width));
@@ -217,6 +238,11 @@ async function renderRegistrationLetter(PDFLib, letter, branding) {
     black: PDFLib.rgb(0, 0, 0),
     white: PDFLib.rgb(1, 1, 1),
   };
+  colors.accent = colors.ink;
+  if (branding.accent) {
+    colors.accent = PDFLib.rgb(...branding.accent);
+    colors.paper = PDFLib.rgb(...branding.accent.map((part) => 0.95 + part * 0.05)); // the same colour, very light
+  }
   const logo = await embedLogo(doc, branding);
   // A long name or address takes more lines: the text then shrinks a little, so that the letter stays on one page.
   for (const size of [10.5, 10, 9.5, 9, 8.5, 8]) {
@@ -322,6 +348,7 @@ export async function renderLetterPdfInWorker(
 						realmName: branding.realmName,
 						logoBytes: logo,
 						logoMime: branding.logoMime,
+						accent: branding.accent,
 					},
 				},
 				logo ? [logo.buffer] : [],

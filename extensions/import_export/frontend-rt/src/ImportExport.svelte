@@ -31,6 +31,7 @@
 	import {
 		DOWNLOAD_GAP_MS,
 		TOO_LONG,
+		accentOf,
 		downloadLetterPdf,
 		loadLogoBytes,
 		renderLetterPdfInWorker,
@@ -340,12 +341,17 @@
 		}
 	}
 
-	/** The realm's name and logo, and whether it is a demo. It throws when the realm cannot say: a demo's letter must say so. */
+	/** The realm's name, logo and colour, and whether it is a demo. It throws when the realm cannot say: a demo's letter must say so. */
 	async function prepareLetterBranding() {
 		const { realm } = await call('realm_info');
 		demoRealm = isDemoRealm(realm);
 		const logo = await loadLogoBytes(realm.logo_url || '/custom/logo.png');
-		letterBranding = { realmName: realm.name, logoBytes: logo?.bytes ?? null, logoMime: logo?.mime };
+		letterBranding = {
+			realmName: realm.name,
+			logoBytes: logo?.bytes ?? null,
+			logoMime: logo?.mime,
+			accent: accentOf(realm.primary_color),
+		};
 	}
 
 	function parseLetterSource(): { rows: ReturnType<typeof parseCitizenRows>['rows']; fingerprint: string } | null {
