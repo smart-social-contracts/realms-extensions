@@ -13,6 +13,8 @@
   "citizenship_passport_hint": "Demostra-ho una vegada amb l'app ic-passport-proof. Només una prova ix del teu telèfon.",
   "citizenship_passport_verified_hint": "Demostrat amb ic-passport-proof. Les dades del teu passaport s'han quedat al teu telèfon.",
   "citizenship_passport_optional": "Opcional",
+  "citizenship_registry": "Identitat",
+  "citizenship_registry_verified_hint": "Confirmada per l'oficina de registre del mateix realm.",
   "citizenship_invoice_step": "Factura",
   "citizenship_invoice_done": "Pagada",
   "citizenship_invoice_todo": "Pendent de pagament",

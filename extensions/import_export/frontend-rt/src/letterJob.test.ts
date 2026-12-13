@@ -5,11 +5,14 @@ import {
 	emptyJob,
 	etaSeconds,
 	fingerprintJson,
+	keptLetters,
 	nextMintBatch,
 	parseCitizenRows,
 	postalAddress,
 	safeLetterFilename,
+	stillWorks,
 } from './letterJob.ts';
+import { DEFAULT_LETTER_SETTINGS } from './letterSettings.ts';
 
 describe('postalAddress', () => {
 	it('reads address, postal_address, or extra', () => {
@@ -33,6 +36,47 @@ describe('parseCitizenRows', () => {
 		assert.equal(rows.length, 1);
 		assert.equal(rows[0]?.id, 'C-1');
 		assert.equal(errors.length, 2);
+	});
+
+	it('refuses, before any code is made, a person whose name the letter cannot print', () => {
+		const { rows, errors } = parseCitizenRows([
+			{ id: 'C-1', name: 'Núria Puigcerdà i Gal·la', address: 'Carrer Muñoz, Alcàsser' },
+			{ id: 'C-2', name: 'Lu\u0301cia', address: 'Plac\u0327a del Coŀlegi' },
+			{ id: 'C-3', name: 'Łukasz Ștefan', address: '1 Street' },
+			{ id: 'C-4', name: 'Anna', address: 'ул. Мира 1' },
+		]);
+		assert.deepEqual(rows.map((r) => [r.name, r.address]), [
+			['Núria Puigcerdà i Gal·la', 'Carrer Muñoz, Alcàsser'],
+			['Lúcia', 'Plaça del Col·legi'],
+		]);
+		assert.deepEqual(errors.map((e) => e.id), ['C-3', 'C-4']);
+		assert.match(errors[0]!.error, /cannot print “ŁȘ”/);
+	});
+});
+
+describe('stillWorks', () => {
+	it('is false for no letter, one whose code lapsed, and one made before letters had a date', () => {
+		const letter = { id: 'C-1', name: '', address: '', code: 'X', join_path: '', issued_at: 100, expires_at: 200 };
+		assert.equal(stillWorks(letter, 199_000), true);
+		assert.equal(stillWorks(letter, 200_000), false);
+		assert.equal(stillWorks(undefined, 0), false);
+		assert.equal(stillWorks({ ...letter, expires_at: undefined as unknown as number }, 0), false);
+	});
+});
+
+describe('keptLetters', () => {
+	const rows = ['A', 'B', 'C'].map((id) => ({ id, name: `New ${id}`, address: `${id} New Road`, raw: {} }));
+	const minted = (id: string, expires_at: number) =>
+		({ id, name: 'Old', address: 'Old Road', code: `CODE-${id}`, join_path: '', issued_at: 1, expires_at });
+	const later = Math.floor(Date.now() / 1000) + 3600;
+
+	it('a batch started again keeps the codes that still work, which may be in the post', () => {
+		const before = emptyJob(rows, 'abc', DEFAULT_LETTER_SETTINGS);
+		before.minted = { A: minted('A', later), B: minted('B', 2), Z: minted('Z', later) };
+		const kept = keptLetters(rows, before);
+		assert.deepEqual(Object.keys(kept), ['A']);
+		assert.deepEqual([kept.A!.code, kept.A!.name, kept.A!.address], ['CODE-A', 'New A', 'A New Road']);
+		assert.deepEqual(keptLetters(rows, null), {});
 	});
 });
 
@@ -77,7 +121,7 @@ describe('job helpers', () => {
 			{ id: 'C-1', address: '1 St' },
 			{ id: 'C-2', address: '2 St' },
 		]);
-		const job = emptyJob(parsed.rows, 'abc');
+		const job = emptyJob(parsed.rows, 'abc', DEFAULT_LETTER_SETTINGS);
 		job.cursor = 1;
 		job.minted['C-1'] = {
 			id: 'C-1',
@@ -85,6 +129,8 @@ describe('job helpers', () => {
 			address: '1 St',
 			code: 'already',
 			join_path: '/join',
+			issued_at: 1_797_000_000,
+			expires_at: 1_798_000_000,
 		};
 		assert.equal(job.cursor, 1);
 		const need = nextMintBatch(job.rows, Object.keys(job.minted), job.cursor);

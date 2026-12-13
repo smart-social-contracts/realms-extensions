@@ -233,6 +233,22 @@ describe('the passport row reads the member identities from me', () => {
 		assert.equal(citizenshipFromRealm({}, [], ['passport_verification']).passport_verified, false);
 	});
 
+	it('a member the registry verified is verified, and is not asked for a passport', () => {
+		const installed = ['passport_verification'];
+		const ctx = { installedExtensions: installed };
+		const of = (...identities: { kind: string; status: string }[]) => citizenshipFromRealm({ status: 'active' }, [], installed, identities);
+		const registry = { kind: 'registry', status: 'verified' };
+		const passport = { kind: 'passport', status: 'verified' };
+		assert.equal(of(registry).registry_verified, true);
+		assert.equal(of(passport).registry_verified, false);
+		assert.equal(of({ kind: 'registry', status: 'pending' }).registry_verified, false);
+		assert.equal(citizenshipSteps(of(), ctx).showPassport, true);
+		assert.equal(citizenshipSteps(of(registry), ctx).showPassport, false);
+		assert.equal(citizenshipSteps(of(registry, passport), ctx).showPassport, true);
+		assert.deepEqual(citizenshipNextActions(of(registry), ctx).filter((a) => a.id === 'verify_passport'), []);
+		assert.equal(citizenshipNextActions(of(), ctx).some((a) => a.id === 'verify_passport'), true);
+	});
+
 	it('the verified state replaces the button in the passport row', () => {
 		const source = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
 		assert.match(source, /citizenship\.passport_verified/);

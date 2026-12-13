@@ -8,7 +8,10 @@ import {
 	resolveLetterJoinLocation,
 } from './letterJoinUrl.ts';
 import { encodeJoinQr } from './letterQr.ts';
-import { letterPrintModel, prepareLetterForPdf } from './letterPdf.ts';
+import { prepareLetterForPdf } from './letterPdf.ts';
+import type { LetterText } from './letterText.ts';
+
+const dated = { issued_at: 1_797_000_000, expires_at: 1_798_000_000, text: {} as LetterText };
 
 describe('parseRealmSlugFromPath / canister host', () => {
 	it('reads /r/<slug> and ignores canister hosts', () => {
@@ -117,16 +120,16 @@ describe('letter join URL', () => {
 			document: { referrer: 'https://staging.gos.earth/r/acme-demo/extensions/import_export' },
 		});
 		assert.equal(joinUrl, 'https://staging.gos.earth/r/acme-demo/join?code=HOST-1');
-		const printed = letterPrintModel({
+		const printed = prepareLetterForPdf({
 			id: 'C-1',
 			name: 'Ada',
 			address: '1 Street',
 			code: 'HOST-1',
 			join_path: 'https://frontend-cai.icp0.io/join',
 			join_url: joinUrl,
+			...dated,
 		});
-		assert.equal(printed.joinUrl, 'https://staging.gos.earth/r/acme-demo/join?code=HOST-1');
-		assert.ok(!printed.joinUrl.includes('icp0.io'));
+		assert.equal(printed.join_url, 'https://staging.gos.earth/r/acme-demo/join?code=HOST-1');
 	});
 });
 
@@ -154,6 +157,7 @@ describe('local QR', () => {
 				code: 'ONE-USE-1',
 				join_path: 'https://frontend-cai.icp0.io/join',
 				join_url: url,
+				...dated,
 			});
 			assert.equal(prepared.join_url, url);
 			assert.equal(prepared.qr.size, qr.size);

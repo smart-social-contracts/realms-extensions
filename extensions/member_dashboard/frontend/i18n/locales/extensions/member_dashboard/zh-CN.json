@@ -13,6 +13,8 @@
   "citizenship_passport_hint": "使用 ic-passport-proof 应用证明一次。只有证明会离开你的手机。",
   "citizenship_passport_verified_hint": "已通过 ic-passport-proof 证明。护照信息留在了你的手机上。",
   "citizenship_passport_optional": "可选",
+  "citizenship_registry": "身份",
+  "citizenship_registry_verified_hint": "已由本 realm 的登记机构确认。",
   "citizenship_invoice_step": "发票",
   "citizenship_invoice_done": "已支付",
   "citizenship_invoice_todo": "待支付",

@@ -1,5 +1,7 @@
 /** Cursor + batching for postal registration letters (issue #359). No ZIP. */
 
+import { cannotPrint, printable, unprintable, type LetterSettings } from './letterSettings.ts';
+
 export const LETTER_BATCH = 50;
 
 export type CitizenRow = {
@@ -20,10 +22,14 @@ export type MintedLetter = {
 	/** Portal join URL built in the browser. Overrides join_path on the letter. */
 	join_url?: string;
 	reused?: boolean;
+	/** The letter's date and the last moment its code works, in seconds. */
+	issued_at: number;
+	expires_at: number;
 };
 
 export type LetterJobState = {
 	jsonFingerprint: string;
+	settings: LetterSettings;
 	rows: CitizenRow[];
 	/** Next row index to render / download. */
 	cursor: number;
@@ -34,7 +40,7 @@ export type LetterJobState = {
 	doneAt?: number;
 };
 
-export type ParseError = { index: number; error: string };
+export type ParseError = { index: number; id?: string; error: string };
 
 const ADDRESS_KEYS = ['address', 'postal_address', 'postalAddress'] as const;
 const ADDRESS_PARTS = [
@@ -106,14 +112,33 @@ export function parseCitizenRows(records: unknown[]): {
 			errors.push({ index, error: 'postal address is required for a registration letter' });
 			return;
 		}
-		rows.push({
-			id,
-			name: String(raw.name ?? '').trim(),
-			address,
-			raw,
-		});
+		const name = printable(String(raw.name ?? '').trim());
+		const missing = unprintable(name + address);
+		if (missing) {
+			errors.push({ index, id, error: cannotPrint(missing) });
+			return;
+		}
+		rows.push({ id, name, address: printable(address), raw });
 	});
 	return { rows, errors };
+}
+
+/** Whether ``letter`` can still be printed: its code works. One minted before letters had a date has none. */
+export function stillWorks(letter: MintedLetter | undefined, now = Date.now()): letter is MintedLetter {
+	return !!letter?.expires_at && letter.expires_at * 1000 > now;
+}
+
+/**
+ * The letters of ``before`` that still work, for the people in ``rows``: a batch started again prints the same codes,
+ * since those letters may be in the post. The name and address are the new file's.
+ */
+export function keptLetters(rows: CitizenRow[], before: LetterJobState | null): Record<string, MintedLetter> {
+	const kept: Record<string, MintedLetter> = {};
+	for (const { id, name, address } of rows) {
+		const letter = before?.minted[id];
+		if (stillWorks(letter)) kept[id] = { ...letter, name, address };
+	}
+	return kept;
 }
 
 /** Rows that still need an invite minted, starting at `from`, capped at `batchSize`. */
@@ -141,9 +166,10 @@ export function fingerprintJson(text: string): string {
 	return (hash >>> 0).toString(16);
 }
 
-export function emptyJob(rows: CitizenRow[], jsonFingerprint: string): LetterJobState {
+export function emptyJob(rows: CitizenRow[], jsonFingerprint: string, settings: LetterSettings): LetterJobState {
 	return {
 		jsonFingerprint,
+		settings,
 		rows,
 		cursor: 0,
 		minted: {},

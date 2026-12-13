@@ -8,15 +8,29 @@
 		etaSeconds,
 		fingerprintJson,
 		formatEta,
+		keptLetters,
 		nextMintBatch,
 		parseCitizenRows,
+		stillWorks,
 		type CitizenRow,
 		type LetterJobState,
 		type MintedLetter,
 	} from './letterJob.ts';
 	import { letterJoinUrlFromWindow } from './letterJoinUrl.ts';
-	import { clearLetterJob, loadLetterJob, saveLetterJob } from './letterStore.ts';
 	import {
+		DEFAULT_LETTER_SETTINGS,
+		isDemoRealm,
+		letterExpiry,
+		letterSettingsError,
+		type LetterSettings,
+	} from './letterSettings.ts';
+	import { clearLetterJob, loadLetterJob, saveLetterJob } from './letterStore.ts';
+	import { letterText } from './letterText.ts';
+	import LetterLookup from './LetterLookup.svelte';
+	import LetterSettingsForm from './LetterSettingsForm.svelte';
+	import {
+		DOWNLOAD_GAP_MS,
+		TOO_LONG,
 		downloadLetterPdf,
 		loadLogoBytes,
 		renderLetterPdfInWorker,
@@ -65,7 +79,6 @@
 	const entityTypes = ENTITY_TYPES;
 	let selectedType = $state(ENTITY_TYPES[0]);
 	const USER_BATCH = 200;
-	const INVITE_SECONDS = 365 * 86400;
 
 	// Export
 	let exporting = $state(false);
@@ -87,7 +100,9 @@
 	let letterError: string | null = $state(null);
 	let letterRowErrors: { index: number; id?: string; error: string }[] = $state([]);
 	let savedLetterJob: LetterJobState | null = $state(null);
-	let letterBranding: LetterBranding = { realmName: 'Realm' };
+	let letterSettings: LetterSettings = $state({ ...DEFAULT_LETTER_SETTINGS });
+	let letterBranding: LetterBranding = $state({ realmName: '' });
+	let demoRealm = false;
 
 	function isCitizenCensusFormat(records: ImportRecord[]): boolean {
 		if (!records.length) return false;
@@ -319,38 +334,18 @@
 	async function refreshSavedLetterJob() {
 		try {
 			savedLetterJob = await loadLetterJob();
+			if (savedLetterJob?.settings) letterSettings = { ...savedLetterJob.settings };
 		} catch {
 			savedLetterJob = null;
 		}
 	}
 
+	/** The realm's name and logo, and whether it is a demo. It throws when the realm cannot say: a demo's letter must say so. */
 	async function prepareLetterBranding() {
-		let realmName = 'Realm';
-		let logoUrl = '/custom/logo.png';
-		try {
-			const ctxInfo = ctx.realmInfo;
-			if (ctxInfo && typeof ctxInfo.subscribe === 'function') {
-				const snap = await new Promise<any>((resolve) => {
-					const unsub = ctxInfo.subscribe((v: any) => {
-						resolve(v);
-						unsub?.();
-					});
-				});
-				if (snap?.name) realmName = snap.name;
-				if (snap?.logoUrl) logoUrl = snap.logoUrl;
-			} else if (ctxInfo?.name) {
-				realmName = ctxInfo.name;
-				if (ctxInfo.logoUrl) logoUrl = ctxInfo.logoUrl;
-			}
-		} catch {
-			/* host snapshot is optional */
-		}
-		const logo = await loadLogoBytes(logoUrl);
-		letterBranding = {
-			realmName,
-			logoBytes: logo?.bytes ?? null,
-			logoMime: logo?.mime,
-		};
+		const { realm } = await call('realm_info');
+		demoRealm = isDemoRealm(realm);
+		const logo = await loadLogoBytes(realm.logo_url || '/custom/logo.png');
+		letterBranding = { realmName: realm.name, logoBytes: logo?.bytes ?? null, logoMime: logo?.mime };
 	}
 
 	function parseLetterSource(): { rows: ReturnType<typeof parseCitizenRows>['rows']; fingerprint: string } | null {
@@ -374,16 +369,23 @@
 		return { rows: parsed.rows, fingerprint: fingerprintJson(citizenJson) };
 	}
 
+	function settingsAreUsable(): boolean {
+		const error = letterSettingsError(letterSettings);
+		if (error) addToast(error, 'error');
+		return !error;
+	}
+
 	async function startLetterJob() {
+		if (!settingsAreUsable()) return;
 		const source = parseLetterSource();
 		if (!source) return;
-		const job = emptyJob(source.rows, source.fingerprint);
-		letterJob = job;
-		await saveLetterJob(job);
+		const job = emptyJob(source.rows, source.fingerprint, { ...letterSettings });
+		job.minted = keptLetters(job.rows, letterJob ?? savedLetterJob);
 		await runLetterJob(job);
 	}
 
 	async function resumeLetterJob(existing?: LetterJobState | null) {
+		if (!settingsAreUsable()) return;
 		const job = existing ?? (await loadLetterJob());
 		if (!job?.rows?.length) {
 			addToast('Nothing to resume — generate letters from the JSON first', 'error');
@@ -392,12 +394,11 @@
 		if (citizenJson.trim()) {
 			const source = parseLetterSource();
 			if (source && source.fingerprint !== job.jsonFingerprint) {
-				addToast('JSON changed since the saved job. Starting a new generate would mint only missing codes.', 'error');
+				addToast('The JSON changed since these letters were started. Generate again to use it: codes that still work are kept.', 'error');
 			}
 		}
 		job.paused = false;
-		letterJob = job;
-		await saveLetterJob(job);
+		job.settings = { ...letterSettings };
 		await runLetterJob(job);
 	}
 
@@ -405,17 +406,65 @@
 		if (letterJob) letterJob.paused = true;
 	}
 
-	/** A one-use member invite for ``row``; its code is returned only now, so the job keeps it. */
-	async function mintLetter(row: CitizenRow): Promise<MintedLetter> {
-		const { invite } = await call('invite_create', { max_uses: 1, expires_in: INVITE_SECONDS }, false);
-		return { id: row.id, name: row.name, address: row.address, code: invite.code, invite: invite.id, join_path: '' };
+	/** The letter's code for ``row``: whoever joins with it is verified. It is returned only now, so the job keeps it. */
+	async function mintLetter(row: CitizenRow, settings: LetterSettings, replace = false): Promise<MintedLetter> {
+		const issued = new Date();
+		const expires_at = Math.floor(letterExpiry(settings.days, issued).getTime() / 1000);
+		const { invite } = await call('identity_invite_create', { record: row.id, expires_at, replace }, false);
+		return {
+			id: row.id,
+			name: row.name,
+			address: row.address,
+			code: invite.code,
+			invite: invite.id,
+			join_path: '',
+			issued_at: Math.floor(issued.getTime() / 1000),
+			expires_at: invite.expires_at,
+		};
 	}
 
-	async function runLetterJob(job: LetterJobState) {
+	/** The PDF of ``letter``, in the language and with the signature of ``settings``. */
+	async function printLetter(letter: MintedLetter, settings: LetterSettings) {
+		const text = letterText(settings.language, {
+			realm: letterBranding.realmName,
+			name: letter.name || letter.id,
+			office: settings.office.trim(),
+			contact: settings.contact.trim(),
+			issuedAt: new Date(letter.issued_at * 1000),
+			expiresAt: new Date(letter.expires_at * 1000),
+			demo: demoRealm,
+		});
+		const printable = { ...letter, text, join_url: letterJoinUrlFromWindow(letter.code) };
+		return renderLetterPdfInWorker(printable, letterBranding);
+	}
+
+	function censusRow(id: string): CitizenRow | undefined {
+		return (letterJob ?? savedLetterJob)?.rows.find((r) => r.id === id);
+	}
+
+	/** A new letter for one person of the loaded census; the realm cancels the one before. */
+	async function remakeLetter(id: string) {
+		const job = letterJob ?? savedLetterJob;
+		const row = censusRow(id);
+		if (!job || !row || !settingsAreUsable()) return;
+		await prepareLetterBranding();
+		const letter = await mintLetter(row, letterSettings, true);
+		job.minted[id] = letter;
+		await keepJob(job);
+		downloadLetterPdf(letter, await printLetter(letter, letterSettings));
+		await loadCensus();
+	}
+
+	const keepJob = (job: LetterJobState) => saveLetterJob($state.snapshot(job) as LetterJobState);
+
+	async function runLetterJob(started: LetterJobState) {
+		letterJob = started;
+		const job = letterJob; // the job on screen: its progress shows, and Pause reaches it
+		await keepJob(job);
 		letterRunning = true;
 		letterError = null;
-		await prepareLetterBranding();
 		try {
+			await prepareLetterBranding();
 			while (job.cursor < job.rows.length) {
 				if (job.paused) break;
 				const row = job.rows[job.cursor];
@@ -424,18 +473,20 @@
 					continue;
 				}
 				let letter: MintedLetter | undefined = job.minted[row.id];
-				if (!letter) {
-					const batch = nextMintBatch(job.rows, Object.keys(job.minted), job.cursor);
+				if (!stillWorks(letter)) {
+					letter = undefined;
+					const working = Object.keys(job.minted).filter((id) => stillWorks(job.minted[id]));
+					const batch = nextMintBatch(job.rows, working, job.cursor);
 					if (!batch.length) {
 						job.cursor += 1;
 						continue;
 					}
-					const minted = await Promise.allSettled(batch.map(mintLetter));
+					const minted = await Promise.allSettled(batch.map((r) => mintLetter(r, job.settings)));
 					minted.forEach((m, i) => {
 						if (m.status === 'fulfilled') job.minted[m.value.id] = m.value;
 						else letterRowErrors = [...letterRowErrors, { index: job.rows.indexOf(batch[i]), id: batch[i].id, error: String(m.reason?.message ?? m.reason) }];
 					});
-					await saveLetterJob(job);
+					await keepJob(job);
 					letter = job.minted[row.id];
 				}
 				if (!letter) {
@@ -444,23 +495,25 @@
 						{ index: job.cursor, error: `No code for ${row.id}` },
 					];
 					job.cursor += 1;
-					await saveLetterJob(job);
+					await keepJob(job);
 					continue;
 				}
-				const printable = {
-					...letter,
-					join_url: letterJoinUrlFromWindow(letter.code),
-				};
-				const bytes = await renderLetterPdfInWorker(printable, letterBranding);
-				if (job.paused) break;
-				downloadLetterPdf(letter, bytes);
-				if (!job.downloaded.includes(row.id)) job.downloaded.push(row.id);
+				try {
+					const bytes = await printLetter(letter, job.settings);
+					if (job.paused) break;
+					downloadLetterPdf(letter, bytes);
+					if (!job.downloaded.includes(row.id)) job.downloaded.push(row.id);
+					await new Promise((next) => setTimeout(next, DOWNLOAD_GAP_MS));
+				} catch (e: any) {
+					if (e?.message !== TOO_LONG) throw e; // anything else would fail for every letter
+					letterRowErrors = [...letterRowErrors, { index: job.cursor, id: row.id, error: TOO_LONG }];
+				}
 				job.cursor += 1;
-				await saveLetterJob(job);
+				await keepJob(job);
 			}
 			if (!job.paused && job.cursor >= job.rows.length) {
 				job.doneAt = Date.now();
-				await saveLetterJob(job);
+				await keepJob(job);
 				addToast(`Downloaded ${job.downloaded.length} registration letters`);
 				await loadCensus();
 			}
@@ -494,7 +547,10 @@
 			: 0
 	);
 
-	$effect(() => { refreshSavedLetterJob().then(loadCensus); });
+	$effect(() => {
+		refreshSavedLetterJob().then(loadCensus);
+		prepareLetterBranding().catch(() => {}); // the name in the form's example; a batch reads it again and says why not
+	});
 </script>
 
 <div class="w-full py-4 sm:py-6">
@@ -623,13 +679,17 @@
 			<div class="border-t border-gray-100 pt-6">
 				<h2 class="text-lg font-semibold mb-2">Registration letters</h2>
 				<p class="text-sm text-gray-500 mb-3">
-					Generate one printable PDF per citizen from the JSON above. Each letter has the realm
-					logo, name, postal address, a one-use code, and a QR to the same portal join URL.
-					The host mints codes in batches of
-					{LETTER_BATCH}; the browser renders each PDF and downloads it as its own file.
-					Pause and resume are safe — a row that already has a code is reused, never reminted.
-					No email.
+					Generate one printable PDF per citizen from the JSON above. Each letter has the person's
+					address, a one-use code and a QR code to the join page. Whoever joins with the code is
+					verified as that person, so you vouch for them: it takes the right to review identities.
+					Codes are made in batches of {LETTER_BATCH} and each PDF is downloaded as its own file.
+					You can pause and resume: a person who already has a working code keeps it.
 				</p>
+				<p class="text-sm text-gray-500 mb-3">
+					This browser keeps the names, addresses and codes until you clear the saved progress. The realm
+					gets only the person's id in your census, and keeps a fingerprint of it.
+				</p>
+				<LetterSettingsForm bind:settings={letterSettings} realmName={letterBranding.realmName || 'the realm'} disabled={letterRunning} />
 				<div class="flex flex-wrap gap-2">
 					<button
 						type="button"
@@ -686,6 +746,7 @@
 					</ul>
 				{/if}
 			</div>
+			<LetterLookup {call} canRemake={(id) => !!censusRow(id)} remake={remakeLetter} notify={addToast} />
 			<div>
 				<button onclick={() => { showPending = !showPending; if (showPending) loadCensus(); }} class="text-sm text-blue-600 hover:underline">
 					{showPending ? 'Hide' : 'Show'} pending invites ({pendingTotal || citizenStatus?.pending || 0})
