@@ -352,6 +352,16 @@
 	});
 </script>
 
+{#snippet verifiedBadge(testid: string)}
+	<span
+		data-testid={testid}
+		class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+	>
+		<svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+		{t('citizenship_passport_done')}
+	</span>
+{/snippet}
+
 <div class="dashboard w-full space-y-6 pb-12 font-sans">
 	{#if bridgeError}
 		<Card title="Bridge error">
@@ -510,6 +520,15 @@
 						{/if}
 					</ol>
 					{/if}
+					{#if citizenship.registry_verified}
+					<div class="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 dark:border-slate-700">
+						<div class="min-w-0">
+							<p class="font-medium text-slate-900 dark:text-white">{t('citizenship_registry')}</p>
+							<p class="mt-0.5 text-xs leading-snug text-slate-500 dark:text-slate-400">{t('citizenship_registry_verified_hint')}</p>
+						</div>
+						{@render verifiedBadge('registry-verified')}
+					</div>
+					{/if}
 					{#if steps.showPassport}
 					<div class="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 dark:border-slate-700">
 						<div class="min-w-0">
@@ -521,13 +540,7 @@
 							</p>
 						</div>
 						{#if citizenship.passport_verified}
-							<span
-								data-testid="passport-verified"
-								class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-							>
-								<svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-								{t('citizenship_passport_done')}
-							</span>
+							{@render verifiedBadge('passport-verified')}
 						{:else}
 							<div class="flex shrink-0 items-center gap-2">
 								<span

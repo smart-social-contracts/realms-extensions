@@ -13,6 +13,8 @@
   "citizenship_passport_hint": "Einmal mit der App ic-passport-proof nachweisen. Nur ein Nachweis verlässt das Handy.",
   "citizenship_passport_verified_hint": "Mit ic-passport-proof nachgewiesen. Die Passdaten sind auf dem Handy geblieben.",
   "citizenship_passport_optional": "Optional",
+  "citizenship_registry": "Identität",
+  "citizenship_registry_verified_hint": "Vom Registeramt des Realms bestätigt.",
   "citizenship_invoice_step": "Rechnung",
   "citizenship_invoice_done": "Bezahlt",
   "citizenship_invoice_todo": "Noch zahlen",

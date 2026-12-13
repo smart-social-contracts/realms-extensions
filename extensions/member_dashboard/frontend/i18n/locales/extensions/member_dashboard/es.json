@@ -13,6 +13,8 @@
   "citizenship_passport_hint": "Demuéstralo una vez con la app ic-passport-proof. Solo una prueba sale de tu teléfono.",
   "citizenship_passport_verified_hint": "Demostrado con ic-passport-proof. Los datos de tu pasaporte se quedaron en tu teléfono.",
   "citizenship_passport_optional": "Opcional",
+  "citizenship_registry": "Identidad",
+  "citizenship_registry_verified_hint": "Confirmada por la oficina de registro del propio realm.",
   "citizenship_invoice_step": "Factura",
   "citizenship_invoice_done": "Pagada",
   "citizenship_invoice_todo": "Pendiente de pago",

@@ -129,6 +129,11 @@ export function passportVerified(identities: RealmIdentity[] = []): boolean {
 	return identities.some((i) => i?.kind === 'passport' && i?.status === 'verified');
 }
 
+/** Whether the realm's own registry vouched for the member: they joined with its letter, or it reviewed them. */
+export function registryVerified(identities: RealmIdentity[] = []): boolean {
+	return identities.some((i) => i?.kind === 'registry' && i?.status === 'verified');
+}
+
 export function citizenshipFromRealm(
 	user: Record<string, unknown>,
 	invoices: RealmInvoice[],
@@ -144,6 +149,7 @@ export function citizenshipFromRealm(
 		invoice_paid: owed === 0,
 		passport_verification_installed: installed.includes(PASSPORT_VERIFICATION_ID),
 		passport_verified: passportVerified(identities),
+		registry_verified: registryVerified(identities),
 		installed_extensions: installed,
 		total_invoices: invoices.length,
 		paid_invoices: paid,
@@ -211,7 +217,8 @@ export function isPassportVerificationAvailable(
 /**
  * What the member still has to do. The invoice step is there while something is owed, and stays, done, once an
  * invoice was paid; a member who was never billed has no invoice step. ``showPassport`` offers the passport where the
- * realm has the extension, as an option and not a step: nothing the dashboard reads says whether it was done.
+ * realm has the extension, as an option and not a step. Who the registry verified needs no passport, so it is then
+ * shown only if it was verified too.
  */
 export function citizenshipSteps(
 	citizenship: Record<string, unknown> | null,
@@ -223,7 +230,8 @@ export function citizenshipSteps(
 	done: number;
 	total: number;
 } {
-	const showPassport = isPassportVerificationAvailable(ctx, citizenship);
+	const showPassport = isPassportVerificationAvailable(ctx, citizenship)
+		&& (!citizenship?.registry_verified || Boolean(citizenship.passport_verified));
 	const settled = Boolean(citizenship?.invoice_paid);
 	const showInvoice = citizenship != null && (!settled || Number(citizenship.paid_invoices || 0) > 0);
 	const invoice = showInvoice && settled;
@@ -348,7 +356,7 @@ export function citizenshipNextActions(
 ): CitizenshipAction[] {
 	if (!citizenship) return [];
 	const actions: CitizenshipAction[] = [];
-	if (isPassportVerificationAvailable(ctx, citizenship) && !citizenship.passport_verified) {
+	if (isPassportVerificationAvailable(ctx, citizenship) && !citizenship.passport_verified && !citizenship.registry_verified) {
 		actions.push({
 			id: 'verify_passport',
 			labelKey: 'citizenship_verify_passport',
