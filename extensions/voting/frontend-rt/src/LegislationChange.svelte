@@ -31,6 +31,7 @@
 		open,
 		locale,
 		read,
+		loadMonaco,
 	}: {
 		/** The action's `{url, checksum}`; null for the install of a release. */
 		changeList: { url: string; checksum: string } | null;
@@ -42,6 +43,8 @@
 		open: boolean;
 		locale: string;
 		read: (name: string, args?: Record<string, unknown>) => Promise<any>;
+		/** The host's `ctx.ui.loadMonaco`. */
+		loadMonaco?: () => Promise<any>;
 	} = $props();
 
 	let list = $state<ChangeList | null>(null);
@@ -194,7 +197,7 @@
 									<p class="text-xs text-red-700 mt-2">{t('chapter_unreadable', { reason: text.error })}</p>
 								{:else}
 									<div class="mt-2 border border-gray-200 rounded-lg overflow-hidden">
-										<MonacoDiffPane original={text.before} modified={text.after} />
+										<MonacoDiffPane {loadMonaco} original={text.before} modified={text.after} />
 									</div>
 								{/if}
 							{/if}

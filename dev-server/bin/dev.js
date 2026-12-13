@@ -155,7 +155,23 @@ if (isSandboxed) {
 	const server = await createServer({
 		configFile: false,
 		root: devServerRoot,
-		plugins: [svelte({ compilerOptions: { dev: false }, emitCss: false }), tailwindcss()],
+		plugins: [
+			svelte({ compilerOptions: { dev: false }, emitCss: false }),
+			tailwindcss(),
+			{
+				// The libraries the extension's build ships (maps, PDF), at the address a realm serves them from.
+				name: 'extension-own-files',
+				configureServer(server) {
+					server.middlewares.use((req, res, next) => {
+						const file = req.url?.match(/^\/ext\/\w+\/[^/]+\/frontend\/dist\/([\w.-]+\.(js|css))$/);
+						const path = file && resolve(extFrontend, 'dist', file[1]);
+						if (!path || !existsSync(path)) return next();
+						res.setHeader('Content-Type', file[2] === 'js' ? 'text/javascript' : 'text/css');
+						res.end(readFileSync(path));
+					});
+				},
+			},
+		],
 		define: {
 			__EXT_ID__: JSON.stringify(extId),
 			__BACKEND_CANISTER_ID__: JSON.stringify(config.backendCanisterId),

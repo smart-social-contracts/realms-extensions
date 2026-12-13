@@ -8,7 +8,6 @@
     "test": "node --experimental-strip-types --test src/links.test.ts src/tags.test.ts src/votes.test.ts src/legislationChange.test.ts ../../_shared/frontend/realm-time.test.ts ../../_shared/frontend/units.test.ts && vitest run"
   },
   "devDependencies": {
-    "@monaco-editor/loader": "^1.5.0",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "jsdom": "^25.0.1",
     "svelte": "^5.19.0",

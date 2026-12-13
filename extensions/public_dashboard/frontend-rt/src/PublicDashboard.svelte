@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { loadLibrary, loadStyles, ownFile } from '../../../_shared/frontend/own-library';
 	import {
 		CUSTOM_BACKGROUND,
 		CUSTOM_LOGO,
@@ -175,32 +176,12 @@
 
 	const INFLUENCE_RINGS = 3;
 
-	async function loadScript(url: string, globalName: string): Promise<any> {
-		if ((window as any)[globalName]) return (window as any)[globalName];
-		const resp = await fetch(url);
-		const code = await resp.text();
-		(0, eval)(code);
-		return (window as any)[globalName];
-	}
-
-	async function loadStylesheet(url: string) {
-		if (document.querySelector(`link[href="${url}"]`)) return;
-		const link = document.createElement('link');
-		link.rel = 'stylesheet';
-		link.href = url;
-		document.head.appendChild(link);
-		await new Promise((r) => { link.onload = r; link.onerror = r; });
-	}
-
 	async function addBasemap(L: any, map: any) {
 		try {
-			// maplibre-gl 6 ships ES modules only; 5.x is the last UMD build loadScript can eval.
-			await loadStylesheet('https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css');
-			await loadScript('https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js', 'maplibregl');
-			await loadScript(
-				'https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js',
-				'MaplibreGLLeaflet',
-			);
+			// maplibre-gl 6 ships ES modules only; 5.x is the last build that sets a global.
+			await loadStyles(ownFile(ctx, 'maplibre-gl.css'));
+			await loadLibrary(ownFile(ctx, 'maplibre-gl.js'), 'maplibregl');
+			await loadLibrary(ownFile(ctx, 'leaflet-maplibre-gl.js'), 'MaplibreGLLeaflet');
 			L.maplibreGL({ style: 'https://tiles.openfreemap.org/styles/positron' }).addTo(map);
 		} catch (e) {
 			console.warn('OpenFreeMap basemap failed, using OpenStreetMap tiles:', e);
@@ -215,10 +196,9 @@
 	async function initMap() {
 		if (!mapContainer || zones.length === 0) return;
 
-		await loadStylesheet('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
-
-		const L = await loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', 'L');
-		const h3 = await loadScript('https://unpkg.com/h3-js@4.2.1/dist/h3-js.umd.js', 'h3');
+		await loadStyles(ownFile(ctx, 'leaflet.css'));
+		const L = await loadLibrary(ownFile(ctx, 'leaflet.js'), 'L');
+		const h3 = await loadLibrary(ownFile(ctx, 'h3-js.umd.js'), 'h3');
 		const { cellToBoundary, gridDisk } = h3;
 
 		const map = L.map(mapContainer).setView([20, 0], 2);

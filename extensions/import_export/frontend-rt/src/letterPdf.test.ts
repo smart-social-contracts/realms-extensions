@@ -14,7 +14,7 @@ function render(name: string, address: string, language: LetterLanguage = 'en', 
 		id: 'C-1', name, address, code: '7K2M-Q9XT-04HB-WZ5R', join_path: '', join_url: 'https://demo.gos.earth/r/valencia/join?code=7K2M-Q9XT-04HB-WZ5R',
 		issued_at: issuedAt.getTime() / 1000, expires_at: expiresAt.getTime() / 1000, text,
 	};
-	return renderLetterPdf(letter, { realmName: realm });
+	return renderLetterPdf(letter, { realmName: realm }, 'pdf-lib.min.js');
 }
 
 async function pages(bytes: Uint8Array): Promise<number> {
@@ -23,7 +23,7 @@ async function pages(bytes: Uint8Array): Promise<number> {
 
 describe('the letter fits one A4 page', () => {
 	before(() => {
-		(globalThis as unknown as { PDFLib: unknown }).PDFLib = PDFLib; // the browser loads it from its CDN
+		(globalThis as unknown as { PDFLib: unknown }).PDFLib = PDFLib; // the browser loads it from the extension's own files
 	});
 
 	for (const { id } of LETTER_LANGUAGES) {

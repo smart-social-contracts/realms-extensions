@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { description as extensionDescription } from '../../manifest.json';
 	import { onMount, onDestroy, tick } from 'svelte';
+	import { loadLibrary, loadStyles, ownFile } from '../../../_shared/frontend/own-library';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -71,56 +72,12 @@
 		return 9;
 	}
 
-	function loadScript(src: string): Promise<void> {
-		return new Promise((resolve, reject) => {
-			if (document.querySelector(`script[src="${src}"]`)) {
-				resolve();
-				return;
-			}
-			const script = document.createElement('script');
-			script.src = src;
-			script.onload = () => resolve();
-			script.onerror = () => reject(new Error(`Failed to load ${src}`));
-			document.head.appendChild(script);
-		});
-	}
-
-	function loadStylesheet(href: string): Promise<void> {
-		return new Promise((resolve, reject) => {
-			if (document.querySelector(`link[href="${href}"]`)) {
-				resolve();
-				return;
-			}
-			const link = document.createElement('link');
-			link.rel = 'stylesheet';
-			link.href = href;
-			link.onload = () => resolve();
-			link.onerror = () => reject(new Error(`Failed to load ${href}`));
-			document.head.appendChild(link);
-		});
-	}
-
 	async function loadMapLibre() {
-		const cdnCss = 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css';
-		const cdnJs = 'https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js';
-		try {
-			await loadStylesheet(cdnCss);
-			await loadScript(cdnJs);
-		} catch {
-			const base = `${window.location.origin}/ext/${ctx.extensionId}/${ctx.version}/frontend/dist/`;
-			await loadStylesheet(`${base}maplibre-gl.css`);
-			await loadScript(`${base}maplibre-gl.js`);
-		}
-		return (window as any).maplibregl;
+		await loadStyles(ownFile(ctx, 'maplibre-gl.css'));
+		return loadLibrary(ownFile(ctx, 'maplibre-gl.js'), 'maplibregl');
 	}
 
-	async function loadH3() {
-		if ((window as any).h3) return (window as any).h3;
-		const res = await fetch('https://unpkg.com/h3-js@4.2.1/dist/h3-js.umd.js');
-		if (!res.ok) throw new Error(`Failed to load h3-js: HTTP ${res.status}`);
-		(0, eval)(await res.text());
-		return (window as any).h3;
-	}
+	const loadH3 = () => loadLibrary(ownFile(ctx, 'h3-js.umd.js'), 'h3');
 
 	function stripNoisyLayers(style: any) {
 		if (!style?.layers) return style;

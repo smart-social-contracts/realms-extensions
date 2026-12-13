@@ -1206,6 +1206,7 @@
 					{:else if editorCode}
 						{#key getCodexId(selectedCodex)}
 							<MonacoPane
+								loadMonaco={ctx.ui?.loadMonaco}
 								code={editorCode}
 								language={selectedCodex.language}
 								theme={MONACO_THEME}
