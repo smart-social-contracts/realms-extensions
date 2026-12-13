@@ -83,8 +83,8 @@ const rowOf = (page: Page, id: string) => page.locator('.parcel-row', { hasText:
 const zoneBox = (page: Page, name: string) => page.locator('.zone-option', { hasText: name }).locator('input');
 
 async function open(page: Page) {
-  // the map needs the network: without it the page shows its sidebar and says the map is not available
-  await page.route(/unpkg\.com|openfreemap\.org/, (route) => route.abort());
+  // no network: the map has no background, and any code from another site would be missing
+  await page.route((address) => !url.startsWith(address.origin), (route) => route.abort());
   await page.goto(`${url}/extensions/land_registry`);
   await expect(page.getByRole('heading', { name: 'Land Registry' })).toBeVisible();
 }
@@ -109,6 +109,12 @@ test('each parcel names its planning zones, and the filter keeps the parcels tha
 
   await page.getByTestId('zone-filter').selectOption('');
   await expect(rows(page)).toHaveCount(4);
+});
+
+test('the map and the hexagon library are files of the extension', async ({ page }) => {
+  scenario = realm();
+  await open(page);
+  await expect.poll(() => page.evaluate(() => ['maplibregl', 'h3'].filter((name) => name in window))).toEqual(['maplibregl', 'h3']);
 });
 
 test('a parcel shows its zones and the licences that name it, and says so when none does', async ({ page }) => {

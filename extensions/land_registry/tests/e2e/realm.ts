@@ -42,6 +42,8 @@ function page(scenario: Scenario): string {
   mount(document.getElementById('root'), {
     read: answer,
     run: answer,
+    extensionId: 'land_registry',
+    version: '${MANIFEST.version}',
     principal: store('carla'),
     locale: store(scenario.locale),
     navigate: async (path) => history.pushState(null, '', path),
@@ -58,7 +60,9 @@ export async function startRealm(scenario: () => Scenario): Promise<{ url: strin
       response.end(body);
     };
     const words = path.match(new RegExp(`^/ext/land_registry/${MANIFEST.version}/frontend/i18n/([\\w-]+)\\.json$`));
+    const library = path.match(new RegExp(`^/ext/land_registry/${MANIFEST.version}/frontend/dist/([\\w.-]+)\\.(js|css)$`));
     if (path === '/bundle/index.js') send('text/javascript', readFileSync(BUNDLE));
+    else if (library) send(library[2] === 'js' ? 'text/javascript' : 'text/css', readFileSync(join(BUNDLE, '..', `${library[1]}.${library[2]}`)));
     else if (words) send('application/json; charset=utf-8', readFileSync(join(LOCALES, `${words[1]}.json`)));
     else if (path.startsWith('/extensions/land_registry')) send('text/html; charset=utf-8', page(scenario()));
     else send('text/plain', 'not found', 404);

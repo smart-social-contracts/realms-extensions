@@ -117,7 +117,17 @@ test('the changes of a chapter open in the diff editor, the realm\'s text on the
   await page.screenshot({ path: join(OUT, 'install-proposal-diff.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide changes' }).click();
   await expect(page.locator('.monaco-diff-editor')).toHaveCount(0);
-  expect(errors.filter((error) => !/monaco|unpkg|net::/i.test(error))).toEqual([]);
+  expect(errors.filter((error) => !/net::/i.test(error))).toEqual([]);
+});
+
+test('on a realm whose website has no editor to offer, the two texts are still there to read', async ({ page }) => {
+  const list = changeList();
+  scenario = { ...realm(codeAction(list)), noEditor: true };
+  await serve(page, { [CHANGE_LIST_URL]: list, [TAX_URL]: NEW_TAX, [REPORT_URL]: REPORT });
+  await page.goto(`${url}/extensions/voting/proposals/7`);
+  await page.getByRole('button', { name: 'Show changes' }).click();
+  await expect(page.locator('.plain-text')).toHaveCount(2);
+  await expect(page.locator('.plain-text').last()).toContainText('ibi_family_bonus = 5000000');
 });
 
 test('the summary comes in Catalan for a member who reads Catalan, and the page does not warn about a language', async ({ page }) => {

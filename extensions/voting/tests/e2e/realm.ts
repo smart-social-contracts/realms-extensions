@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
+import { LOAD_MONACO, monacoFile } from '../../../_shared/testing/e2e/monaco';
 
 const ROOT = join(__dirname, '..', '..');
 const BUNDLE = join(ROOT, 'frontend-rt', 'dist', 'index.js');
@@ -9,6 +10,8 @@ const LOCALES = join(ROOT, 'frontend', 'i18n', 'locales', 'extensions', 'voting'
 
 export interface Scenario {
   locale: string;
+  /** The realm's website is older than `ctx.ui.loadMonaco`. */
+  noEditor?: boolean;
   /**
    * The replies by operation name, or by the arguments of the call: `(args, data) => reply`. A function is sent to the
    * page as its source and run there, so it sees only its arguments and `data`, nothing of the spec around it.
@@ -44,6 +47,7 @@ function page(scenario: Scenario): string {
     run: answer,
     principal: store('carla'),
     locale: store(scenario.locale),
+    ui: scenario.noEditor ? {} : { loadMonaco: ${LOAD_MONACO} },
     navigate: async (path) => history.pushState(null, '', path),
   });
 </script></body></html>`;
@@ -58,7 +62,9 @@ export async function startRealm(scenario: () => Scenario): Promise<{ url: strin
       response.end(body);
     };
     const words = path.match(new RegExp(`^/ext/voting/${MANIFEST.version}/frontend/i18n/([\\w-]+)\\.json$`));
-    if (path === '/bundle/index.js') send('text/javascript', readFileSync(BUNDLE));
+    const editor = monacoFile(path, __dirname);
+    if (editor) send(editor.type, editor.body);
+    else if (path === '/bundle/index.js') send('text/javascript', readFileSync(BUNDLE));
     else if (words) send('application/json; charset=utf-8', readFileSync(join(LOCALES, `${words[1]}.json`)));
     else if (path.startsWith('/extensions/voting')) send('text/html; charset=utf-8', page(scenario()));
     else send('text/plain', 'not found', 404);

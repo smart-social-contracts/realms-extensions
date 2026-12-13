@@ -32,6 +32,24 @@ Then open `http://localhost:5555/`.
 
 ---
 
+Maps and PDF come from files that the extension's build copies next to its bundle: run `npm run build` in its
+`frontend-rt/` once before you start the dev server.
+
+---
+
+## Libraries come with the extension
+
+The realm's website refuses code, styles and fonts from any other site (no unpkg, no jsDelivr): a page that runs another
+site's code gives that site the signed-in user's account.
+
+- A small library: import it, and Vite puts it in the bundle.
+- A large one that only some pages need: pin it in `package.json`, copy its file to `dist/` in the `build` script, and
+  load it with `loadLibrary(ownFile(ctx, '<file>'), '<global>')` from `extensions/_shared/frontend/own-library.ts`.
+  A realm copies files of up to 1.9 MB.
+- The code editor (Monaco): `await ctx.ui.loadMonaco()`. The realm's website serves it, with Python and JSON.
+
+---
+
 ## Deploying an extension
 
 After testing locally, deploy with:

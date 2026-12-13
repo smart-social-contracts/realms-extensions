@@ -212,6 +212,7 @@ async function main() {
 			accessDeniedOperation: () => null,
 			MonacoEditor: null as any,
 			MonacoDiffEditor: null as any,
+			loadMonaco: () => import('monaco-editor'),
 		},
 
 		host: {

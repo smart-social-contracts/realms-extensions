@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { description as extensionDescription } from '../../manifest.json';
 	import type { ImportRecord } from '../../../_shared/frontend/import-order.ts';
+	import { ownFile } from '../../../_shared/frontend/own-library.ts';
 	import { ENTITY_TYPES } from './entities.ts';
 	import {
 		LETTER_BATCH,
@@ -441,7 +442,7 @@
 			demo: demoRealm,
 		});
 		const printable = { ...letter, text, join_url: letterJoinUrlFromWindow(letter.code) };
-		return renderLetterPdfInWorker(printable, letterBranding);
+		return renderLetterPdfInWorker(printable, letterBranding, ownFile(ctx, 'pdf-lib.min.js'));
 	}
 
 	function censusRow(id: string): CitizenRow | undefined {

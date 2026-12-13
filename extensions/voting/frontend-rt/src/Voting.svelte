@@ -1595,6 +1595,7 @@
 								open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
 								{locale}
 								{read}
+								loadMonaco={ctx.ui?.loadMonaco}
 							/>
 						{/key}
 					{:else if selectedProposalType === 'upgrade'}

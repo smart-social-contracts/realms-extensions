@@ -1,11 +1,10 @@
-/** Browser PDF renderer (pdf-lib via unpkg). The canister never sees PDF bytes. */
+/** Browser PDF renderer (pdf-lib, a file of this extension's build). The canister never sees PDF bytes. */
 
+import { loadLibrary } from '../../../_shared/frontend/own-library.ts';
 import { safeLetterFilename, type MintedLetter } from './letterJob.ts';
 import { letterJoinUrlFromWindow } from './letterJoinUrl.ts';
 import type { LetterText } from './letterText.ts';
 import { encodeJoinQr, type QrMatrix } from './letterQr.ts';
-
-const PDF_LIB_URL = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 
 export type LetterBranding = {
 	realmName: string;
@@ -255,46 +254,24 @@ async function renderRegistrationLetter(PDFLib, letter, branding) {
 }
 `;
 
-type PdfLibNs = {
-	PDFDocument: unknown;
-	StandardFonts: unknown;
-	rgb: unknown;
-};
-
-let pdfLibPromise: Promise<PdfLibNs> | null = null;
 let worker: Worker | null = null;
 let jobSeq = 0;
 const pending = new Map<number, { resolve: (b: Uint8Array) => void; reject: (e: Error) => void }>();
 
-function loadPdfLib(): Promise<PdfLibNs> {
-	if (pdfLibPromise) return pdfLibPromise;
-	pdfLibPromise = (async () => {
-		const existing = (globalThis as unknown as { PDFLib?: PdfLibNs }).PDFLib;
-		if (existing) return existing;
-		const res = await fetch(PDF_LIB_URL);
-		if (!res.ok) throw new Error(`Failed to load pdf-lib (${res.status})`);
-		const src = await res.text();
-		const fn = new Function(`${src}\nreturn globalThis.PDFLib;`);
-		const lib = fn() as PdfLibNs;
-		if (!lib) throw new Error('pdf-lib did not initialize');
-		return lib;
-	})();
-	return pdfLibPromise;
-}
-
 export async function renderLetterPdf(
 	letter: PrintableLetter,
 	branding: LetterBranding,
+	pdfLibUrl: string,
 ): Promise<Uint8Array> {
 	const prepared = prepareLetterForPdf(letter);
-	const PDFLib = await loadPdfLib();
+	const PDFLib = await loadLibrary(pdfLibUrl, 'PDFLib');
 	const fn = new Function('PDFLib', 'letter', 'branding', `${RENDER_SOURCE}\nreturn renderRegistrationLetter(PDFLib, letter, branding);`);
 	return fn(PDFLib, prepared, branding);
 }
 
-async function ensureWorker(): Promise<Worker> {
+async function ensureWorker(pdfLibUrl: string): Promise<Worker> {
 	if (worker) return worker;
-	const libRes = await fetch(PDF_LIB_URL);
+	const libRes = await fetch(pdfLibUrl);
 	if (!libRes.ok) throw new Error(`Failed to load pdf-lib (${libRes.status})`);
 	const libSrc = await libRes.text();
 	const src = `
@@ -332,9 +309,10 @@ async function ensureWorker(): Promise<Worker> {
 export async function renderLetterPdfInWorker(
 	letter: PrintableLetter,
 	branding: LetterBranding,
+	pdfLibUrl: string,
 ): Promise<Uint8Array> {
 	try {
-		const w = await ensureWorker();
+		const w = await ensureWorker(pdfLibUrl);
 		const id = ++jobSeq;
 		return await new Promise((resolve, reject) => {
 			pending.set(id, { resolve, reject });
@@ -355,7 +333,7 @@ export async function renderLetterPdfInWorker(
 			);
 		});
 	} catch {
-		return renderLetterPdf(letter, branding);
+		return renderLetterPdf(letter, branding, pdfLibUrl);
 	}
 }
 

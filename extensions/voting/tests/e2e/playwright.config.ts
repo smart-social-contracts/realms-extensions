@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * The browser tests of the voting page need no realm: they mount the built bundle (`npm run build` in frontend-rt) on a
  * page that plays the realm, with the replies the canister gives. The addresses a proposal pins are answered by the
- * test; the diff editor loads Monaco from the CDN the code viewer already uses.
+ * test, and the diff editor is the one the realm hands the page (`ctx.ui.loadMonaco`).
  */
 export default defineConfig({
   testDir: './specs',

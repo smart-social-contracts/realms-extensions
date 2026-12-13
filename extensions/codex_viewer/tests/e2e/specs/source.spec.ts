@@ -107,6 +107,12 @@ test('lists one file per chapter, in layer order, and opens the first one', asyn
   expect(await chaptersRead(page)).toEqual(['sha256:ca']);
 });
 
+test('on a realm whose website has no editor to offer, the text is still there to read', async ({ page }) => {
+  scenario = { ...layered(), noEditor: true };
+  await openSource(page);
+  await expect(page.locator('.plain-text')).toContainText('holidays');
+});
+
 test("shows a chapter's own text, read by its own checksum", async ({ page }) => {
   scenario = layered();
   await openSource(page);

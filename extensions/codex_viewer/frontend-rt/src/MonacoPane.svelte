@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import loader from '@monaco-editor/loader';
 	import type * as Monaco from 'monaco-editor';
 
 	export interface LineRange {
@@ -15,6 +14,7 @@
 	}
 
 	let {
+		loadMonaco = undefined,
 		code = '',
 		language = 'python',
 		readOnly = true,
@@ -24,6 +24,8 @@
 		minimapEnabled = true,
 		wordWrap = false,
 	}: {
+		/** The host's `ctx.ui.loadMonaco`: the realm's website serves the editor. One too old to have it gets the plain text. */
+		loadMonaco?: () => Promise<typeof Monaco>;
 		code?: string;
 		language?: string;
 		readOnly?: boolean;
@@ -40,17 +42,6 @@
 	let loadError = $state('');
 	let selectionListener: Monaco.IDisposable | undefined = $state();
 	let appliedInitialRangeKey = $state('');
-
-	const MONACO_VERSION = '0.52.2';
-	const MONACO_VS = `https://unpkg.com/monaco-editor@${MONACO_VERSION}/min/vs`;
-
-	function formatLoadError(e: unknown): string {
-		if (e instanceof Error) return e.message;
-		if (e && typeof e === 'object' && 'type' in e) {
-			return 'Failed to load the code editor script (check Content Security Policy or network).';
-		}
-		return String(e);
-	}
 
 	function readSelection(model: Monaco.editor.ITextModel, selection: Monaco.Selection): SelectionInfo {
 		const startLine = selection.startLineNumber;
@@ -84,8 +75,8 @@
 		(async () => {
 			if (!container) return;
 			try {
-				loader.config({ paths: { vs: MONACO_VS } });
-				const monaco = await loader.init();
+				if (!loadMonaco) throw new Error("This realm's website is an older release, without the editor.");
+				const monaco = await loadMonaco();
 				if (disposed || !container) return;
 
 				monacoApi = monaco;
@@ -120,7 +111,7 @@
 					onSelectionChange?.(readSelection(model, selection));
 				});
 			} catch (e: unknown) {
-				loadError = formatLoadError(e);
+				loadError = e instanceof Error ? e.message : String(e);
 			}
 		})();
 
@@ -186,6 +177,7 @@
 		<p>Failed to load code editor.</p>
 		<pre>{loadError}</pre>
 	</div>
+	<pre class="plain-text">{code}</pre>
 {:else}
 	<div class="monaco-host" bind:this={container}></div>
 {/if}
@@ -202,12 +194,18 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		height: 100%;
 		padding: 24px;
 		background: #f3f3f3;
 		color: #b91c1c;
 		font-size: 0.875rem;
 		text-align: center;
+	}
+
+	.plain-text {
+		margin: 0;
+		padding: 12px;
+		overflow: auto;
+		font-size: 0.75rem;
 	}
 
 	.monaco-error pre {
