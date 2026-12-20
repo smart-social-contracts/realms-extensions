@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Enviar esta invitació per correu",
+  "invite_email_desc": "Els Remitents de correu del regne envien l'enllaç d'invitació a esta adreça, amb el seu text fix. El teu navegador xifra l'adreça i el codi perquè només els remitents els puguen llegir, mai el regne. Com a màxim 50 al dia en este regne.",
+  "invite_email_address": "Adreça de correu del destinatari",
+  "invite_email_send": "Enviar esta invitació per correu",
+  "invite_email_sending": "Enviant…",
+  "invite_email_queued": "En cua: un Remitent de correu envia l'enllaç d'invitació a {address} en la seua pròxima ronda.",
+  "invite_email_invalid": "Introduïx una adreça de correu vàlida.",
+  "invite_email_no_senders": "Este regne no nomena Remitents de correu, així que no pot enviar enllaços d'invitació per correu. Compartix l'enllaç o el codi QR.",
+  "invite_email_unavailable": "Enviar enllaços d'invitació per correu no està disponible ací ara. Compartix l'enllaç o el codi QR.",
+  "invite_email_daily_cap": "El regne ja ha enviat hui tots els enllaços d'invitació que pot. Torna-ho a provar demà, o compartix l'enllaç o el codi QR.",
+  "invite_email_epoch_changed": "Els Remitents de correu del regne han canviat mentre s'enviava. Torna-ho a provar.",
+  "invite_email_unusable": "Esta invitació ja no es pot usar. Genera'n una de nova.",
+  "invite_email_failed": "La invitació no s'ha enviat: {error}"
+}

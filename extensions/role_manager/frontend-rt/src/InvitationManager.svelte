@@ -5,6 +5,8 @@
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
 	import { call, readPages, refusedPermission } from './realm';
+	import { emailInvitation, normalizeAddress, refusalKey } from './inviteMail';
+	import { loadExtensionI18n, t } from './lib/i18n';
 
 	let { ctx, profileNames = [] }: { ctx: any; profileNames?: string[] } = $props();
 
@@ -12,6 +14,18 @@
 	$effect(() => subscribeNarrowViewport((value) => { narrow = value; }));
 
 	const cn = $derived(ctx.theme?.cn ?? ((...classes: string[]) => classes.filter(Boolean).join(' ')));
+
+	let i18nTick = $state(0);
+	$effect(() => {
+		const localeStore = ctx?.locale;
+		if (!localeStore?.subscribe) {
+			void loadExtensionI18n('en').then(() => i18nTick++);
+			return;
+		}
+		return localeStore.subscribe((loc: string | null | undefined) => {
+			void loadExtensionI18n(loc || 'en').then(() => i18nTick++);
+		});
+	});
 
 	interface RegistrationCode {
 		code_hash: string;
@@ -29,11 +43,20 @@
 	let expiresInHours = $state(24);
 	let generating = $state(false);
 	let generatedLink: string | null = $state(null);
+	// The invitation just generated: its code is known only now, so only it can be emailed.
+	let generatedInvite: { id: string; code: string } | null = $state(null);
 	let linkCopied = $state(false);
 	let qrSvg: string | null = $state(null);
 	const qrDataUrl = $derived(
 		qrSvg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}` : null
 	);
+
+	// Emailing the generated invitation: null until email_status answers, false when it cannot be emailed here.
+	let mailSenders: number | false | null = $state(null);
+	let mailAddress = $state('');
+	let mailSending = $state(false);
+	let mailMessage = $state('');
+	let mailError = $state('');
 
 	// Codes list
 	let codes: RegistrationCode[] = $state([]);
@@ -53,8 +76,11 @@
 	async function generateInvitation() {
 		generating = true;
 		generatedLink = null;
+		generatedInvite = null;
 		qrSvg = null;
 		linkCopied = false;
+		mailMessage = '';
+		mailError = '';
 
 		try {
 			const hours = Math.max(0, Math.trunc(Number(expiresInHours)) || 0);
@@ -71,6 +97,7 @@
 
 			const link = `${window.location.origin}/join?invite=${encodeURIComponent(code)}`;
 			generatedLink = link;
+			generatedInvite = { id: String(reply.invite.id), code };
 			qrSvg = generateQrSvg(link);
 			addToast('Invitation code generated successfully');
 			await loadCodes();
@@ -129,6 +156,36 @@
 			addToast('QR code downloaded');
 		};
 		img.src = url;
+	}
+
+	async function loadMailSenders() {
+		const status = await call(ctx, false, 'email_status');
+		if (!status.ok) console.warn('email_status:', status.error);
+		mailSenders = status.ok && Array.isArray(status.senders) ? status.senders.length : false;
+	}
+
+	async function emailGeneratedInvitation() {
+		mailMessage = '';
+		mailError = '';
+		const to = normalizeAddress(mailAddress);
+		if (!to) {
+			mailError = t('invite_email_invalid');
+			return;
+		}
+		if (!generatedInvite) return;
+		mailSending = true;
+		try {
+			const reply = await emailInvitation((write, name, args) => call(ctx, write, name, args), generatedInvite, to);
+			if (reply.ok) {
+				mailMessage = t('invite_email_queued', { address: to });
+				mailAddress = '';
+				return;
+			}
+			const key = refusalKey(reply.error);
+			mailError = key ? t(key) : t('invite_email_failed', { error: reply.error || 'no answer' });
+		} finally {
+			mailSending = false;
+		}
 	}
 
 	async function loadCodes() {
@@ -211,17 +268,13 @@
 	$effect(() => {
 		loadCodes();
 	});
+
+	$effect(() => {
+		loadMailSenders();
+	});
 </script>
 
 <div class="space-y-6">
-	<!-- Send join link to inhabitants -->
-	<div class="bg-white p-0 sm:p-6 sm:shadow-sm sm:rounded-lg sm:border sm:border-gray-200">
-		<h2 class="text-lg font-semibold text-gray-900 mb-1">Send join link to inhabitants</h2>
-		<p class="text-sm text-gray-500">
-			Emailing the join link is not offered by this realm version. Generate an invitation below and share its link or QR code instead.
-		</p>
-	</div>
-
 	<!-- Generate New Invitation -->
 	<div class="bg-white p-0 sm:p-6 sm:shadow-sm sm:rounded-lg sm:border sm:border-gray-200">
 		<h2 class="text-lg font-semibold text-gray-900 mb-4">Generate New Invitation</h2>
@@ -323,6 +376,43 @@
 					</div>
 				</div>
 			{/if}
+
+			{#key i18nTick}
+				<div class="mt-4 pt-4 border-t border-blue-200" data-testid="invite-email">
+					<span class="text-sm font-medium text-blue-800">{t('invite_email_title')}</span>
+					{#if mailSenders === null}
+						<div class="mt-2 animate-spin h-5 w-5 border-2 border-blue-500 border-t-transparent rounded-full"></div>
+					{:else if mailSenders === false}
+						<p class="mt-1 text-xs text-gray-600">{t('invite_email_unavailable')}</p>
+					{:else if mailSenders === 0}
+						<p class="mt-1 text-xs text-amber-700">{t('invite_email_no_senders')}</p>
+					{:else}
+						<p class="mt-1 text-xs text-gray-600">{t('invite_email_desc')}</p>
+						<div class="mt-2 flex flex-col sm:flex-row gap-2">
+							<input
+								type="email"
+								bind:value={mailAddress}
+								placeholder="member@example.org"
+								aria-label={t('invite_email_address')}
+								class="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+							/>
+							<button
+								onclick={emailGeneratedInvitation}
+								disabled={mailSending || !mailAddress.trim()}
+								class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shrink-0"
+							>
+								{mailSending ? t('invite_email_sending') : t('invite_email_send')}
+							</button>
+						</div>
+						{#if mailMessage}
+							<p class="mt-2 text-sm text-green-700">{mailMessage}</p>
+						{/if}
+						{#if mailError}
+							<p class="mt-2 text-sm text-red-600">{mailError}</p>
+						{/if}
+					{/if}
+				</div>
+			{/key}
 			</div>
 		{/if}
 	</div>

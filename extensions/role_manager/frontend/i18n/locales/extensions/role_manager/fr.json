@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Envoyer cette invitation par e-mail",
+  "invite_email_desc": "Les Expéditeurs d'e-mails du royaume envoient le lien d'invitation à cette adresse, avec leur texte fixe. Votre navigateur chiffre l'adresse et le code pour que seuls les expéditeurs puissent les lire, jamais le royaume. Au plus 50 par jour pour ce royaume.",
+  "invite_email_address": "Adresse e-mail du destinataire",
+  "invite_email_send": "Envoyer cette invitation par e-mail",
+  "invite_email_sending": "Envoi en cours…",
+  "invite_email_queued": "En file d'attente : un Expéditeur d'e-mails envoie le lien d'invitation à {address} lors de son prochain passage.",
+  "invite_email_invalid": "Veuillez saisir une adresse e-mail valide.",
+  "invite_email_no_senders": "Ce royaume ne nomme aucun Expéditeur d'e-mails : il ne peut donc pas envoyer de liens d'invitation par e-mail. Partagez plutôt le lien ou le code QR.",
+  "invite_email_unavailable": "L'envoi de liens d'invitation par e-mail n'est pas disponible ici pour le moment. Partagez plutôt le lien ou le code QR.",
+  "invite_email_daily_cap": "Le royaume a envoyé aujourd'hui autant de liens d'invitation qu'il le peut. Réessayez demain, ou partagez le lien ou le code QR.",
+  "invite_email_epoch_changed": "Les Expéditeurs d'e-mails du royaume ont changé pendant l'envoi. Veuillez réessayer.",
+  "invite_email_unusable": "Cette invitation ne peut plus être utilisée. Générez-en une nouvelle.",
+  "invite_email_failed": "L'invitation n'a pas été envoyée : {error}"
+}

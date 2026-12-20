@@ -33,6 +33,10 @@ jobs:
       working-directory: extensions/role_manager/frontend-rt
       run: npm install --no-audit --no-fund --silent
 
+    - name: Test
+      working-directory: extensions/role_manager/frontend-rt
+      run: npm test
+
     - name: Build
       working-directory: extensions/role_manager/frontend-rt
       run: npm run build

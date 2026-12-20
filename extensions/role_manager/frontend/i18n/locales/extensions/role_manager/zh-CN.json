@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "通过邮件发送此邀请",
+  "invite_email_desc": "领域的邮件发送方会以其固定文本将邀请链接发送到此地址。您的浏览器会加密地址和邀请码，只有发送方能读取，领域本身永远无法读取。本领域每天最多 50 封。",
+  "invite_email_address": "收件人的电子邮件地址",
+  "invite_email_send": "通过邮件发送此邀请",
+  "invite_email_sending": "发送中…",
+  "invite_email_queued": "已排队：邮件发送方会在下一轮将邀请链接发送到 {address}。",
+  "invite_email_invalid": "请输入有效的电子邮件地址。",
+  "invite_email_no_senders": "该领域未指定邮件发送方，因此无法通过邮件发送邀请链接。请改为分享链接或二维码。",
+  "invite_email_unavailable": "此处目前无法通过邮件发送邀请链接。请改为分享链接或二维码。",
+  "invite_email_daily_cap": "领域今天已发送了允许的最大数量的邀请链接。请明天再试，或分享链接或二维码。",
+  "invite_email_epoch_changed": "发送期间领域的邮件发送方发生了变更。请重试。",
+  "invite_email_unusable": "此邀请已无法使用。请生成一个新的。",
+  "invite_email_failed": "邀请未能发送：{error}"
+}
