@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Invia questo invito per e-mail",
+  "invite_email_desc": "I Mittenti e-mail del regno inviano il link di invito a questo indirizzo, con il loro testo fisso. Il tuo browser cifra l'indirizzo e il codice in modo che solo i mittenti possano leggerli, mai il regno. Al massimo 50 al giorno per questo regno.",
+  "invite_email_address": "Indirizzo e-mail del destinatario",
+  "invite_email_send": "Invia questo invito per e-mail",
+  "invite_email_sending": "Invio in corso…",
+  "invite_email_queued": "In coda: un Mittente e-mail invia il link di invito a {address} al suo prossimo giro.",
+  "invite_email_invalid": "Inserisci un indirizzo e-mail valido.",
+  "invite_email_no_senders": "Questo regno non nomina Mittenti e-mail, quindi non può inviare link di invito per e-mail. Condividi invece il link o il codice QR.",
+  "invite_email_unavailable": "L'invio di link di invito per e-mail non è disponibile qui al momento. Condividi invece il link o il codice QR.",
+  "invite_email_daily_cap": "Il regno ha già inviato oggi tutti i link di invito che può. Riprova domani, oppure condividi il link o il codice QR.",
+  "invite_email_epoch_changed": "I Mittenti e-mail del regno sono cambiati durante l'invio. Riprova.",
+  "invite_email_unusable": "Questo invito non può più essere usato. Generane uno nuovo.",
+  "invite_email_failed": "L'invito non è stato inviato: {error}"
+}

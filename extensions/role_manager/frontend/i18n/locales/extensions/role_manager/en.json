@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Email this invitation",
+  "invite_email_desc": "The realm's Email senders mail the join link to this address, with their fixed text. Your browser encrypts the address and the code so that only the senders can read them, never the realm. At most 50 a day for this realm.",
+  "invite_email_address": "Recipient's email address",
+  "invite_email_send": "Email this invitation",
+  "invite_email_sending": "Sending…",
+  "invite_email_queued": "Queued: an Email sender mails the join link to {address} on its next round.",
+  "invite_email_invalid": "Please enter a valid email address.",
+  "invite_email_no_senders": "This realm names no Email senders, so it cannot email join links. Share the link or QR code instead.",
+  "invite_email_unavailable": "Emailing join links is not available here right now. Share the link or QR code instead.",
+  "invite_email_daily_cap": "The realm has emailed as many join links as it may today. Try again tomorrow, or share the link or QR code.",
+  "invite_email_epoch_changed": "The realm's Email senders changed while this was being sent. Please try again.",
+  "invite_email_unusable": "This invitation can no longer be used. Generate a new one.",
+  "invite_email_failed": "The invitation was not emailed: {error}"
+}

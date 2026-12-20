@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Diese Einladung per E-Mail senden",
+  "invite_email_desc": "Die E-Mail-Absender des Realms senden den Einladungslink mit ihrem festen Text an diese Adresse. Dein Browser verschlüsselt Adresse und Code so, dass nur die Absender sie lesen können, nie das Realm. Höchstens 50 pro Tag für dieses Realm.",
+  "invite_email_address": "E-Mail-Adresse des Empfängers",
+  "invite_email_send": "Diese Einladung per E-Mail senden",
+  "invite_email_sending": "Wird gesendet…",
+  "invite_email_queued": "Eingereiht: Ein E-Mail-Absender sendet den Einladungslink in seiner nächsten Runde an {address}.",
+  "invite_email_invalid": "Bitte gib eine gültige E-Mail-Adresse ein.",
+  "invite_email_no_senders": "Dieses Realm nennt keine E-Mail-Absender und kann daher keine Einladungslinks per E-Mail senden. Teile stattdessen den Link oder QR-Code.",
+  "invite_email_unavailable": "Einladungslinks per E-Mail zu senden ist hier gerade nicht verfügbar. Teile stattdessen den Link oder QR-Code.",
+  "invite_email_daily_cap": "Das Realm hat heute schon so viele Einladungslinks gesendet, wie es darf. Versuche es morgen wieder oder teile den Link oder QR-Code.",
+  "invite_email_epoch_changed": "Die E-Mail-Absender des Realms haben sich beim Senden geändert. Bitte versuche es erneut.",
+  "invite_email_unusable": "Diese Einladung kann nicht mehr verwendet werden. Erstelle eine neue.",
+  "invite_email_failed": "Die Einladung wurde nicht gesendet: {error}"
+}

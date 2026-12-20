@@ -7,10 +7,11 @@
 	import DepartmentTablePanel from './DepartmentTablePanel.svelte';
 	import JournalSigningPanel from './JournalSigningPanel.svelte';
 	import DirectoryPanel from './DirectoryPanel.svelte';
+	import EmailSendersPanel from './EmailSendersPanel.svelte';
 	import { directorySettingOf } from './directory';
 	import TimeZonePanel from './TimeZonePanel.svelte';
 	import { journalSigningOf, type JournalSigning } from './journalSigning';
-	import { loadExtensionI18n } from './lib/i18n';
+	import { loadExtensionI18n, t } from './lib/i18n';
 	import { UTC, matchZone, timeZoneChoices } from '../../../_shared/frontend/realm-time';
 	import { loadRealmRow, opCaller, proposalOf, refusalText, refusedPermission } from './ops';
 	import { isValidHexColor, snapshotEquals } from '../../../_shared/frontend/branding';
@@ -81,7 +82,7 @@
 	let savedSnapshot: Record<string, unknown> | null = $state(null);
 	let showPublicPreviewLink = $state(false);
 
-	type SettingsTab = 'general' | 'governance' | 'treasury' | 'infrastructure' | 'advanced';
+	type SettingsTab = 'general' | 'governance' | 'treasury' | 'infrastructure' | 'notifications' | 'advanced';
 	let activeTab: SettingsTab = $state('general');
 
 	function formatDuration(seconds: number): string {
@@ -619,6 +620,18 @@
 			<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"/></svg>
 			<span class="chrome-label">Infrastructure</span>
 		</button>
+		{#key i18nTick}
+			<button
+				type="button"
+				onclick={() => (activeTab = 'notifications')}
+				class="chrome-tab {activeTab === 'notifications' ? 'is-on' : ''}"
+				title={t('tab_notifications')}
+				aria-label={t('tab_notifications')}
+			>
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+				<span class="chrome-label">{t('tab_notifications')}</span>
+			</button>
+		{/key}
 		<button
 			type="button"
 			onclick={() => (activeTab = 'advanced')}
@@ -631,7 +644,7 @@
 		</button>
 	</div>
 
-	{#if settingsLoading && activeTab !== 'advanced'}
+	{#if settingsLoading && activeTab !== 'advanced' && activeTab !== 'notifications'}
 		<div class="bg-white py-4 mb-6 sm:shadow-sm sm:rounded-lg sm:p-6">
 			<div class="flex items-center justify-center py-10">
 				<div class="animate-spin h-8 w-8 border-4 border-blue-500 border-t-transparent rounded-full"></div>
@@ -1088,6 +1101,17 @@
 		</section>
 
 		{@render saveBar()}
+	{:else if activeTab === 'notifications'}
+		{#key i18nTick}
+			<EmailSendersPanel
+				{ctx}
+				{addToast}
+				direct={governanceAppliesDirectly}
+				policy={governancePolicyLabel}
+				governedBy={governanceGovernedBy}
+				onpropose={openProposalForSettings}
+			/>
+		{/key}
 	{:else if activeTab === 'advanced'}
 		<DepartmentTablePanel {ctx} {addToast} />
 		<QuartersPanel {ctx} {addToast} />

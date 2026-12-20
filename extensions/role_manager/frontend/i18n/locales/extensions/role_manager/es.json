@@ -1,0 +1,15 @@
+{
+  "invite_email_title": "Enviar esta invitación por correo",
+  "invite_email_desc": "Los Remitentes de correo del reino envían el enlace de invitación a esta dirección, con su texto fijo. Tu navegador cifra la dirección y el código para que solo los remitentes puedan leerlos, nunca el reino. Como mucho 50 al día en este reino.",
+  "invite_email_address": "Dirección de correo del destinatario",
+  "invite_email_send": "Enviar esta invitación por correo",
+  "invite_email_sending": "Enviando…",
+  "invite_email_queued": "En cola: un Remitente de correo envía el enlace de invitación a {address} en su próxima ronda.",
+  "invite_email_invalid": "Introduce una dirección de correo válida.",
+  "invite_email_no_senders": "Este reino no nombra Remitentes de correo, así que no puede enviar enlaces de invitación por correo. Comparte el enlace o el código QR.",
+  "invite_email_unavailable": "Enviar enlaces de invitación por correo no está disponible aquí ahora. Comparte el enlace o el código QR.",
+  "invite_email_daily_cap": "El reino ya ha enviado hoy todos los enlaces de invitación que puede. Vuelve a intentarlo mañana, o comparte el enlace o el código QR.",
+  "invite_email_epoch_changed": "Los Remitentes de correo del reino cambiaron mientras se enviaba. Vuelve a intentarlo.",
+  "invite_email_unusable": "Esta invitación ya no se puede usar. Genera una nueva.",
+  "invite_email_failed": "La invitación no se envió: {error}"
+}
