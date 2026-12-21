@@ -1,6 +1,6 @@
 {
   "name": "passport_verification",
-  "version": "2.0.0",
+  "version": "2.0.1-rc.1",
   "description": "Prove you are a real person with your passport and the ic-passport-proof app: the realm asks the passport registry and verifies the answer itself. Only a proof leaves your phone.",
   "author": "Realms Team",
   "permissions": [],

@@ -1,6 +1,6 @@
 {
   "name": "erd_explorer",
-  "version": "1.0.4",
+  "version": "1.0.5-rc.1",
   "ggg_api_version": 1,
   "capabilities": [
     "schema.entities",

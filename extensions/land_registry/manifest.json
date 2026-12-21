@@ -1,6 +1,6 @@
 {
   "name": "land_registry",
-  "version": "1.6.3",
+  "version": "1.6.4-rc.1",
   "ggg_api_version": 1,
   "operations": [
     "land_list",
