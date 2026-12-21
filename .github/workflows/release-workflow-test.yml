@@ -44,3 +44,21 @@ jobs:
         run: |
           pip install pytest pyyaml
           python -m pytest -v .github/scripts/tests
+
+  # The steps the dry runs stub out, for real: install realms-gos main's CLI on this
+  # runner and package every extension (no push, no release).
+  real-cli:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the CLI and package every extension
+        env:
+          RELEASE_E2E: '1'
+        run: |
+          pip install pytest pyyaml
+          python -m pytest -v .github/scripts/tests/test_release_workflow.py -k real_realms_cli

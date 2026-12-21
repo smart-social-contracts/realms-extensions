@@ -4,6 +4,9 @@ Each test runs the workflow's own steps against a throwaway repository and a
 local bare origin (see workflow_harness.py); nothing reaches GitHub.
 """
 
+import json
+import os
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -230,3 +233,27 @@ def test_publish_uploads_a_real_version(w):
     run = ok(publish(w, "a"))
     dfx = "\n".join(run.calls("dfx"))
     assert "store_file" in dfx and "publish_namespace" in dfx and "ext/a/1.0.0" in dfx
+
+
+# --- the real realms CLI (network) ---------------------------------------------
+
+REAL_CLI_STEPS = ("Install dependencies", "Discover extensions", "Clone realms framework",
+                  "Install realms CLI", "Package extensions")
+
+
+@pytest.mark.skipif(not os.environ.get("RELEASE_E2E"),
+                    reason="clones realms-gos and installs its CLI: set RELEASE_E2E=1")
+def test_install_and_package_with_the_real_realms_cli(tmp_path):
+    """The steps the stubs stand in for, for real, on this repository's extensions."""
+    repo = GITHUB_DIR.parent
+    w = Workspace(tmp_path, GITHUB_DIR / "workflows", source=repo)
+    run = ok(w.run(RELEASE, {"release_type": "rc"}, skip=(), only=REAL_CLI_STEPS, stubs=False))
+    assert run.ran == list(REAL_CLI_STEPS)
+
+    extensions = sorted(p.parent.name for p in (run.ws / "extensions").glob("*/manifest.json"))
+    assert len(extensions) > 1
+    assert sorted(p.stem for p in (run.ws / "releases").glob("*.zip")) == extensions
+    for ext in extensions:
+        with zipfile.ZipFile(run.ws / "releases" / f"{ext}.zip") as z:
+            packaged = json.loads(z.read("manifest.json"))["version"]
+        assert packaged == json.loads((run.ws / "extensions" / ext / "manifest.json").read_text())["version"]
