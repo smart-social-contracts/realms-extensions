@@ -4,9 +4,10 @@ The steps come from the workflow file itself. They run with `bash -e`, as on a
 runner, in a clone of a throwaway repository whose `origin` is a local bare
 repository, so pushes land there and nothing reaches GitHub. Steps that `uses:`
 an action are skipped (the clone stands in for actions/checkout). `gh`, `realms`,
-`pipx`, `npm`, `npx`, `node` and `dfx` are stubs that log their calls; the `gh`
+`pip`, `pipx`, `npm`, `npx`, `node` and `dfx` are stubs that log their calls; the `gh`
 stub creates a release's tag in the bare origin like GitHub does (at --target,
-else at main).
+else at main). With stubs=False the steps use the real tools (network), for the
+steps that need the real realms CLI.
 """
 
 import json
@@ -68,25 +69,29 @@ fi
 exec "$REAL_GIT" "$@"
 ''',
 }
-LOGGING_STUBS = ("pipx", "npm", "npx", "node", "dfx")
+LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node", "dfx")
 
 
 class Workspace:
     """A bare origin with extensions, and fresh clones of it, one per run."""
 
-    def __init__(self, root: Path, workflow_dir: Path, scripts_dir: Path):
+    def __init__(self, root: Path, workflow_dir: Path, scripts_dir: Path = None, source: Path = None):
+        """A new repository, or with source: a clone of that repository as origin."""
         self.root = root
         self.workflow_dir = workflow_dir
         self.origin = root / "origin.git"
         self.seed = root / "seed"
         self.bin = root / "bin"
         self.runs = 0
+        self._stubs()
+        if source is not None:
+            git(root, "clone", "-q", "--bare", str(source), str(self.origin))
+            return
         git(root, "init", "-q", "--bare", "-b", "main", str(self.origin))
         git(root, "init", "-q", "-b", "main", str(self.seed))
         git(self.seed, "remote", "add", "origin", str(self.origin))
         shutil.copytree(scripts_dir, self.seed / ".github" / "scripts",
                         ignore=shutil.ignore_patterns("tests", "__pycache__"))
-        self._stubs()
 
     def _stubs(self):
         self.bin.mkdir()
@@ -146,22 +151,26 @@ class Workspace:
 
     # --- a workflow run ------------------------------------------------------
 
-    def run(self, workflow, inputs, job=None, vars=None, skip=("Install dependencies",)):
+    def run(self, workflow, inputs, job=None, vars=None, skip=("Install dependencies",), only=None, stubs=True):
+        """Run the workflow's steps in a fresh clone; only: just the steps of these names."""
         self.runs += 1
         run_dir = self.root / f"run{self.runs}"
         ws, logs = run_dir / "ws", run_dir / "logs"
         logs.mkdir(parents=True)
         git(self.root, "clone", "-q", str(self.origin), str(ws))
-        return Run(self, self.workflow_dir / workflow, ws, logs, inputs, job, vars or {}, skip).execute()
+        return Run(self, self.workflow_dir / workflow, ws, logs, inputs, job, vars or {}, skip, only,
+                   stubs).execute()
 
 
 class Run:
-    def __init__(self, workspace, workflow_path, ws, logs, inputs, job, vars, skip):
+    def __init__(self, workspace, workflow_path, ws, logs, inputs, job, vars, skip, only=None, stubs=True):
         self.w = workspace
         self.ws, self.logs = ws, logs
         self.inputs = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in inputs.items()}
         self.vars = vars
         self.skip = skip
+        self.only = only
+        self.stubs = stubs
         self.outputs = {}
         self.global_env = {}
         self.ran, self.skipped = [], []
@@ -217,7 +226,8 @@ class Run:
         env_base = dict(os.environ)
         env_base.update(self.global_env)
         env_base.update(
-            PATH=f"{self.w.bin}:{os.environ['PATH']}", REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs),
+            PATH=f"{self.w.bin}:{os.environ['PATH']}" if self.stubs else os.environ["PATH"],
+            REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs),
             STUB_ORIGIN=str(self.w.origin), GITHUB_WORKSPACE=str(self.ws),
             GITHUB_STEP_SUMMARY=str(self.logs / "summary.md"),
             GIT_AUTHOR_NAME="runner", GIT_AUTHOR_EMAIL="runner@example.com",
@@ -225,7 +235,7 @@ class Run:
         )
         for i, step in enumerate(self.steps):
             name = step.get("name", f"step {i}")
-            if "uses" in step or name in self.skip:
+            if "uses" in step or name in self.skip or (self.only is not None and name not in self.only):
                 continue
             if not self.condition(step.get("if")):
                 self.skipped.append(name)
