@@ -165,14 +165,17 @@ def latest_candidate_commit():
     """The commit of the newest candidate tag that is still open.
 
     Open: the version it leads to is above the extension's version on HEAD (a final
-    sets the manifest to that version, which closes the series).
+    sets the manifest to that version, which closes the series). Newest: by tag date,
+    which has one-second resolution; within a second, the higher version (rc.2 after
+    rc.1).
     """
     refs = git(
-        "for-each-ref", "--sort=-creatordate",
-        "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags",
+        "for-each-ref",
+        "--format=%(refname:short) %(creatordate:unix) %(objectname) %(*objectname)", "refs/tags",
     )
+    newest = None
     for line in refs.splitlines():
-        tag, obj, *peeled = line.split()
+        tag, date, obj, *peeled = line.split()
         ext_id, sep, version = tag.rpartition("-v")
         m = CANDIDATE_RE.match(version) if sep else None
         if not m:
@@ -181,8 +184,12 @@ def latest_candidate_commit():
         if current is None or not REAL_RE.match(current):
             continue
         if parse_real(m.group(1)) > parse_real(current):
-            return peeled[0] if peeled else obj
-    raise Refusal("no open release candidate: cut one (release_type rc) and test it on staging first")
+            key = (int(date), parse_real(m.group(1)), int(m.group(2)))
+            if newest is None or key > newest[0]:
+                newest = (key, peeled[0] if peeled else obj)
+    if newest is None:
+        raise Refusal("no open release candidate: cut one (release_type rc) and test it on staging first")
+    return newest[1]
 
 
 def check_final(ext_ids, commit):

@@ -243,6 +243,23 @@ def test_the_newest_candidate_run_wins(repo):
     assert ev.latest_candidate_commit() == second
 
 
+def test_candidates_in_the_same_second(repo):
+    # Tag dates have one-second resolution: two quick candidate runs tie on the date.
+    path, first = repo
+    date = _git(path, "for-each-ref", "--format=%(creatordate:iso-strict)", "refs/tags/a-v1.0.1-rc.1").strip()
+    _git(path, "checkout", "-q", "--detach")
+    _manifest(path, "a", "1.0.1-rc.2")
+    _git(path, "commit", "-q", "-am", "second candidate")
+    subprocess.run(["git", "-C", str(path), "tag", "-a", "a-v1.0.1-rc.2", "-m", "a candidate"], check=True,
+                   env=dict(os.environ, GIT_COMMITTER_DATE=date, GIT_COMMITTER_NAME="t",
+                            GIT_COMMITTER_EMAIL="t@example.com"))
+    second = _git(path, "rev-parse", "HEAD").strip()
+    _git(path, "checkout", "-q", "main")
+    assert _git(path, "for-each-ref", "--format=%(creatordate:unix)", "refs/tags/a-v1.0.1-rc.2").strip() == \
+        _git(path, "for-each-ref", "--format=%(creatordate:unix)", "refs/tags/a-v1.0.1-rc.1").strip()
+    assert ev.latest_candidate_commit() == second
+
+
 def test_cli_refusal_exits_1(repo, capsys):
     assert ev.main(["next", "--type", "final", "--ext-id", "b", "--current", "2.0.0"]) == 1
     assert "no candidate" in capsys.readouterr().err
