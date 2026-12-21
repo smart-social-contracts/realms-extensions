@@ -4,8 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       release_type:
-        description: 'Type of release (patch, minor, major)'
+        description: 'Type of release: patch, minor, major; rc = a release candidate for staging (1.16.0 → 1.16.1-rc.1, then -rc.2), never on main; final = the latest candidates as real versions (1.16.1-rc.2 → 1.16.1)'
         required: true
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - rc
+          - final
+      rc_bump:
+        description: 'rc only: the part a candidate bumps (patch: 1.16.0 → 1.16.1-rc.1, minor: → 1.17.0-rc.1)'
+        required: false
         default: 'patch'
         type: choice
         options:
@@ -29,6 +40,8 @@ on:
 
 env:
   DOMINION_FRONTEND_URL: https://gzya5-jyaaa-aaaac-qai5a-cai.icp0.io
+  RELEASE_TYPE: ${{ github.event.inputs.release_type }}
+  RC_BUMP: ${{ github.event.inputs.rc_bump || 'patch' }}
 
 jobs:
   release:
@@ -54,15 +67,15 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install semver pipx
+        pip install pipx
         python -m pipx ensurepath
         # jq is pre-installed on ubuntu-latest runners
         
     - name: Discover extensions
       id: discover
       run: |
-        # Find all directories with manifest.json in extensions/
-        EXTENSIONS=$(find ./extensions -maxdepth 2 -name "manifest.json" -type f | sed 's|./||' | sed 's|/manifest.json||' | sort)
+        # Extension ids: the directories under extensions/ with a manifest.json
+        EXTENSIONS=$(find ./extensions -maxdepth 2 -name "manifest.json" -type f | sed 's|^./extensions/||' | sed 's|/manifest.json||' | sort)
         echo "Found extensions:"
         echo "$EXTENSIONS"
         
@@ -81,8 +94,9 @@ jobs:
         echo "## Changed Extensions" >> version_summary.txt
         echo "" >> version_summary.txt
         
-        # Get the last release tag to compare against
-        LAST_RELEASE=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+        # Get the last release tag to compare against. Candidates (-rc.N) are not releases;
+        # their commits are off main, so describe would not reach them anyway.
+        LAST_RELEASE=$(git describe --tags --abbrev=0 --exclude '*-rc.*' 2>/dev/null || echo "")
         
         if [ -z "$LAST_RELEASE" ]; then
           echo "No previous release found, bumping all extensions"
@@ -99,12 +113,19 @@ jobs:
         # Store old and new versions for later comparison
         echo "# Extension version changes" > version_changes.txt
         
+        CHANGED_IDS=""
         for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
-          if [ -f "$extension/manifest.json" ]; then
+          MANIFEST="extensions/$extension/manifest.json"
+          if [ -f "$MANIFEST" ]; then
             # Check if extension directory has changes since last release
-            CURRENT_VERSION=$(jq -r '.version' "$extension/manifest.json")
+            CURRENT_VERSION=$(jq -r '.version' "$MANIFEST")
+            case "$CURRENT_VERSION" in
+              *-*|*+*)
+                echo "::error::$MANIFEST says $CURRENT_VERSION: main holds real versions only (candidates live on tags)"
+                exit 1 ;;
+            esac
             
-            if git diff --quiet "$COMPARE_REF" HEAD -- "$extension/" 2>/dev/null; then
+            if git diff --quiet "$COMPARE_REF" HEAD -- "extensions/$extension/" 2>/dev/null; then
               # No changes - keep current version
               echo "⏭️  $extension: No changes, keeping v${CURRENT_VERSION}"
               echo "${extension}|${CURRENT_VERSION}|${CURRENT_VERSION}|unchanged" >> version_changes.txt
@@ -113,21 +134,47 @@ jobs:
               # Has changes - bump version
               echo "📝 $extension: Changes detected, bumping version..."
               
-              NEW_VERSION=$(python -c "import semver; v=semver.VersionInfo.parse('${CURRENT_VERSION}'); print(v.bump_${{ github.event.inputs.release_type }}())")
+              # patch/minor/major bump as always; rc: 1.16.0 -> 1.16.1-rc.N;
+              # final: the version of this extension's latest candidate (1.16.1)
+              NEW_VERSION=$(python .github/scripts/extension_versions.py next --type "$RELEASE_TYPE" \
+                --rc-bump "$RC_BUMP" --ext-id "$extension" --current "$CURRENT_VERSION")
               
               # Update manifest.json with new version
-              jq --arg version "${NEW_VERSION}" '.version = $version' "$extension/manifest.json" > "$extension/manifest.json.tmp"
-              mv "$extension/manifest.json.tmp" "$extension/manifest.json"
+              jq --arg version "${NEW_VERSION}" '.version = $version' "$MANIFEST" > "$MANIFEST.tmp"
+              mv "$MANIFEST.tmp" "$MANIFEST"
               
               echo "- **$extension**: v${CURRENT_VERSION} → v${NEW_VERSION}" >> version_summary.txt
               echo "${extension}|${CURRENT_VERSION}|${NEW_VERSION}|changed" >> version_changes.txt
               
               # Stage the changes
-              git add "$extension/manifest.json"
+              git add "$MANIFEST"
               CHANGED_COUNT=$((CHANGED_COUNT + 1))
+              CHANGED_IDS="$CHANGED_IDS $extension"
             fi
           fi
         done
+
+        # A final releases exactly the code of the latest candidate run: refuse if
+        # anything under extensions/ changed since, other than the version fields.
+        CANDIDATE_COMMIT=""
+        CANDIDATE_TAG=""
+        if [ "$RELEASE_TYPE" = "final" ]; then
+          if [ "$CHANGED_COUNT" -eq 0 ]; then
+            echo "::error::final: no extension changed since the last release, so there is no candidate to release"
+            exit 1
+          fi
+          CANDIDATE_COMMIT=$(python .github/scripts/extension_versions.py check-final $CHANGED_IDS)
+          CANDIDATE_TAG=$(git tag --points-at "$CANDIDATE_COMMIT" -l 'v*-rc.*' | sort -V | tail -n 1)
+          echo "Final of candidate ${CANDIDATE_TAG:-commit $CANDIDATE_COMMIT}"
+        fi
+
+        # The tag of the unified GitHub release (vX.Y.Z, or vX.Y.Z-rc.N for a candidate)
+        RELEASE_TAG=$(python .github/scripts/extension_versions.py unified --type "$RELEASE_TYPE" \
+          --rc-bump "$RC_BUMP" --commit "$CANDIDATE_COMMIT")
+        echo "Release tag: $RELEASE_TAG"
+        echo "release_tag=${RELEASE_TAG}" >> $GITHUB_OUTPUT
+        echo "candidate_commit=${CANDIDATE_COMMIT}" >> $GITHUB_OUTPUT
+        echo "candidate_tag=${CANDIDATE_TAG}" >> $GITHUB_OUTPUT
         
         # Add unchanged extensions section
         if [ $UNCHANGED_COUNT -gt 0 ]; then
@@ -149,8 +196,10 @@ jobs:
     # Runs before packaging so the manifest inside each release zip already
     # declares the screenshots. Capture targets the currently deployed realm
     # frontend, so images reflect that build, not the code being tagged.
+    # Not for candidates: a candidate changes nothing but the version, so its final is
+    # the same code (the final captures them, like any real release).
     - name: Capture marketplace screenshots
-      if: ${{ github.event.inputs.capture_screenshots != 'false' }}
+      if: ${{ github.event.inputs.capture_screenshots != 'false' && github.event.inputs.release_type != 'rc' }}
       continue-on-error: true
       env:
         PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.playwright_base_url || vars.DOMINION_FRONTEND_URL || env.DOMINION_FRONTEND_URL }}
@@ -184,11 +233,11 @@ jobs:
         CAPTURE_EXIT=$?
 
         for ext in $CHANGED_EXTS; do
-          if [ -d "$ext/screenshots" ]; then
-            git add "$ext/screenshots/"
+          if [ -d "extensions/$ext/screenshots" ]; then
+            git add "extensions/$ext/screenshots/"
           fi
-          if [ -f "$ext/manifest.json" ]; then
-            git add "$ext/manifest.json"
+          if [ -f "extensions/$ext/manifest.json" ]; then
+            git add "extensions/$ext/manifest.json"
           fi
         done
 
@@ -222,7 +271,7 @@ jobs:
         for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
           echo "Packaging $extension..."
           cd .realms
-          realms extension package --extension-id "$extension" --source-dir "../$extension"
+          realms extension package --extension-id "$extension" --source-dir "../extensions/$extension"
           mv "${extension}.zip" "../releases/${extension}.zip"
           cd ..
         done
@@ -247,14 +296,43 @@ jobs:
           while IFS='|' read -r ext old_ver new_ver status; do
             if [[ "$ext" == \#* ]]; then continue; fi
             if [ "$status" = "changed" ]; then
-              if [ -d "$ext/screenshots" ]; then
-                git add "$ext/screenshots/"
+              if [ -d "extensions/$ext/screenshots" ]; then
+                git add "extensions/$ext/screenshots/"
               fi
-              if [ -f "$ext/manifest.json" ]; then
-                git add "$ext/manifest.json"
+              if [ -f "extensions/$ext/manifest.json" ]; then
+                git add "extensions/$ext/manifest.json"
               fi
             fi
           done < version_changes.txt
+
+          if [ "$RELEASE_TYPE" = "rc" ]; then
+            # A candidate never goes to main: commit it off main (detached HEAD) and
+            # push only its tags, so main, and every realms-gos pin of it, keeps real versions.
+            git checkout -q --detach
+            git commit -m "candidate: $CHANGED_COUNT extension(s), for staging only (not on main)
+
+          $(cat version_summary.txt)"
+
+            CANDIDATE_TAGS=()
+            while IFS='|' read -r ext old_ver new_ver status; do
+              if [[ "$ext" == \#* ]]; then continue; fi
+              if [ "$status" = "changed" ]; then
+                TAG_NAME="${ext}-v${new_ver}"
+                git tag -a "$TAG_NAME" -m "${ext} release candidate v${new_ver}, for staging only"
+                echo "✅ Created tag $TAG_NAME"
+                CANDIDATE_TAGS+=("refs/tags/$TAG_NAME")
+              fi
+            done < version_changes.txt
+
+            if git symbolic-ref -q HEAD >/dev/null; then
+              echo "::error::the candidate commit is on a branch; refusing to push"
+              exit 1
+            fi
+            git push origin "${CANDIDATE_TAGS[@]}"
+            echo "candidate_commit=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+            echo "has_changes=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
           
           COMMIT_MSG="release: Bump $CHANGED_COUNT extension(s) to ${{ github.event.inputs.release_type }} version
           
@@ -266,8 +344,8 @@ jobs:
           EXTENSIONS='${{ steps.discover.outputs.extensions }}'
           
           for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
-            if [ -f "$extension/manifest.json" ]; then
-              CURRENT_VERSION=$(jq -r '.version' "$extension/manifest.json")
+            if [ -f "extensions/$extension/manifest.json" ]; then
+              CURRENT_VERSION=$(jq -r '.version' "extensions/$extension/manifest.json")
               TAG_NAME="${extension}-v${CURRENT_VERSION}"
               
               # Only create tag if it doesn't exist
@@ -286,24 +364,14 @@ jobs:
         fi
         
     - name: Create GitHub Releases
-      if: ${{ github.event.inputs.create_github_release == 'true' }}
+      # A candidate run with no changed extension has no candidate to publish.
+      if: ${{ github.event.inputs.create_github_release == 'true' && (github.event.inputs.release_type != 'rc' || steps.commit.outputs.has_changes == 'true') }}
       run: |
         EXTENSIONS='${{ steps.discover.outputs.extensions }}'
         
-        # Get last unified release version (tags matching v*.*.*)
-        LAST_RELEASE_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
-        
-        if [ -z "$LAST_RELEASE_TAG" ]; then
-          # No previous semver release, start at v1.0.0
-          echo "No previous release found, starting at v1.0.0"
-          RELEASE_TAG="v1.0.0"
-        else
-          # Parse and bump version
-          echo "Last release: $LAST_RELEASE_TAG"
-          CURRENT_VERSION=${LAST_RELEASE_TAG#v}  # Remove 'v' prefix
-          NEW_VERSION=$(python -c "import semver; v=semver.VersionInfo.parse('${CURRENT_VERSION}'); print(v.bump_${{ github.event.inputs.release_type }}())")
-          RELEASE_TAG="v${NEW_VERSION}"
-        fi
+        # The last vX.Y.Z bumped (v1.0.0 if none), or vX.Y.Z-rc.N for a candidate:
+        # computed once, in the bump step
+        RELEASE_TAG="${{ steps.bump_versions.outputs.release_tag }}"
         
         echo "Creating release: $RELEASE_TAG"
         
@@ -326,9 +394,9 @@ jobs:
           if [[ "$ext" == \#* ]]; then continue; fi
           
           if [ "$status" = "changed" ]; then
-            if [ -f "$ext/manifest.json" ]; then
-              NAME=$(jq -r '.name' "$ext/manifest.json")
-              DESCRIPTION=$(jq -r '.description // "Extension for Realms"' "$ext/manifest.json")
+            if [ -f "extensions/$ext/manifest.json" ]; then
+              NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
+              DESCRIPTION=$(jq -r '.description // "Extension for Realms"' "extensions/$ext/manifest.json")
               
               cat >> release_body.md << EXTEOF
         ### ${NAME} (${ext})
@@ -363,8 +431,8 @@ jobs:
           if [[ "$ext" == \#* ]]; then continue; fi
           
           if [ "$status" = "unchanged" ]; then
-            if [ -f "$ext/manifest.json" ]; then
-              NAME=$(jq -r '.name' "$ext/manifest.json")
+            if [ -f "extensions/$ext/manifest.json" ]; then
+              NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
               
               cat >> release_body.md << EXTEOF
         - **${NAME}** (${ext}) - v${new_ver} - [Download](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip)
@@ -401,12 +469,37 @@ jobs:
           fi
         done
         
+        TITLE="Extensions Release ${RELEASE_TAG}"
+        RELEASE_FLAGS=()
+        if [ "$RELEASE_TYPE" = "rc" ]; then
+          # A pre-release, never Latest, on the candidate commit (off main)
+          CANDIDATE_COMMIT="${{ steps.commit.outputs.candidate_commit }}"
+          TITLE="Extensions Release Candidate ${RELEASE_TAG} (staging only)"
+          RELEASE_FLAGS=(--prerelease --latest=false --target "$CANDIDATE_COMMIT")
+          {
+            echo "> [!WARNING]"
+            echo "> **Release candidate, for staging only. Not a release.** Never install it in a production realm,"
+            echo "> and never upload it to the production marketplace or file registry. When it passes on staging,"
+            echo "> the same code is released with real versions (release type \`final\`)."
+            echo ">"
+            echo "> Candidate commit \`${CANDIDATE_COMMIT}\`, off main: main keeps the real versions."
+            echo ""
+            cat release_body.md
+          } > release_body.tmp
+          mv release_body.tmp release_body.md
+        elif [ "$RELEASE_TYPE" = "final" ]; then
+          CANDIDATE="${{ steps.bump_versions.outputs.candidate_tag }}"
+          echo "" >> release_body.md
+          echo "Final of release candidate ${CANDIDATE:-commit ${{ steps.bump_versions.outputs.candidate_commit }}}: the same code, tested on staging." >> release_body.md
+        fi
+
         # Create single release with all extensions
         gh release create "${RELEASE_TAG}" \
           $ZIP_FILES \
-          --title "Extensions Release ${RELEASE_TAG}" \
+          --title "$TITLE" \
           --notes-file release_body.md \
-          --repo ${{ github.repository }}
+          --repo ${{ github.repository }} \
+          "${RELEASE_FLAGS[@]}"
           
         echo "✅ Created unified release ${RELEASE_TAG} with all extensions"
       env:
@@ -414,21 +507,19 @@ jobs:
         
     - name: Generate release summary
       run: |
-        # Get the release tag (same logic as Create GitHub Releases step)
-        LAST_RELEASE_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
-        
-        if [ -z "$LAST_RELEASE_TAG" ]; then
-          RELEASE_TAG="v1.0.0"
-        else
-          CURRENT_VERSION=${LAST_RELEASE_TAG#v}
-          NEW_VERSION=$(python -c "import semver; v=semver.VersionInfo.parse('${CURRENT_VERSION}'); print(v.bump_${{ github.event.inputs.release_type }}())")
-          RELEASE_TAG="v${NEW_VERSION}"
-        fi
+        # The release tag the Create GitHub Releases step used
+        RELEASE_TAG="${{ steps.bump_versions.outputs.release_tag }}"
         
         CHANGED_COUNT="${{ steps.bump_versions.outputs.changed_count }}"
         UNCHANGED_COUNT="${{ steps.bump_versions.outputs.unchanged_count }}"
         
-        echo "## 🎉 Extensions Released" >> $GITHUB_STEP_SUMMARY
+        if [ "$RELEASE_TYPE" = "rc" ]; then
+          echo "## 🧪 Extensions release candidate (staging only, not on main)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Candidate commit:** \`${{ steps.commit.outputs.candidate_commit }}\`" >> $GITHUB_STEP_SUMMARY
+        else
+          echo "## 🎉 Extensions Released" >> $GITHUB_STEP_SUMMARY
+        fi
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "**Release Tag:** [\`${RELEASE_TAG}\`](https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG})" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
@@ -448,8 +539,8 @@ jobs:
           if [[ "$ext" == \#* ]]; then continue; fi
           
           if [ "$status" = "changed" ]; then
-            if [ -f "$ext/manifest.json" ]; then
-              EXTENSION_NAME=$(jq -r '.name' "$ext/manifest.json")
+            if [ -f "extensions/$ext/manifest.json" ]; then
+              EXTENSION_NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
               echo "| ${EXTENSION_NAME} | v${old_ver} | v${new_ver} | [${ext}.zip](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
             fi
           fi
@@ -468,8 +559,8 @@ jobs:
             if [[ "$ext" == \#* ]]; then continue; fi
             
             if [ "$status" = "unchanged" ]; then
-              if [ -f "$ext/manifest.json" ]; then
-                EXTENSION_NAME=$(jq -r '.name' "$ext/manifest.json")
+              if [ -f "extensions/$ext/manifest.json" ]; then
+                EXTENSION_NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
                 echo "| ${EXTENSION_NAME} | v${new_ver} | [${ext}.zip](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
               fi
             fi

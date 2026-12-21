@@ -98,6 +98,16 @@ jobs:
             VERSION=$(python -c "import json; print(json.load(open('${EXT_DIR}/manifest.json'))['version'])")
             NAMESPACE="ext/${ext_id}/${VERSION}"
 
+            # Real versions only. A release candidate (X.Y.Z-rc.N, from the release
+            # workflow's rc mode) is for staging; in a registry, realms' package manager
+            # would offer it next to the real versions.
+            case "$VERSION" in
+              *-*|*+*)
+                echo "::error::${ext_id} v${VERSION} is a release candidate (a pre-release): this workflow publishes real versions only"
+                FAILED=$((FAILED+1))
+                continue ;;
+            esac
+
             echo "========================================="
             echo "Publishing ${ext_id} v${VERSION}"
             echo "  Namespace: ${NAMESPACE}"

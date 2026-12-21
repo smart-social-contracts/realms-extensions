@@ -1,0 +1,232 @@
+"""Dry runs of .github/workflows/extensions-release.yml and publish-to-registry.yml.
+
+Each test runs the workflow's own steps against a throwaway repository and a
+local bare origin (see workflow_harness.py); nothing reaches GitHub.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from workflow_harness import Workspace
+
+GITHUB_DIR = Path(__file__).resolve().parents[2]
+RELEASE = "extensions-release.yml"
+
+
+@pytest.fixture
+def w(tmp_path):
+    """Extensions a 1.0.0, b 2.0.0 and c 0.1.0, released (v1.0.0); then a and b change."""
+    w = Workspace(tmp_path, GITHUB_DIR / "workflows", GITHUB_DIR / "scripts")
+    w.write_extension("a", "1.0.0", code="a = 1\n")
+    w.write_extension("b", "2.0.0", code="b = 1\n")
+    w.write_extension("c", "0.1.0", code="c = 1\n")
+    w.commit_and_push("base", tags=["a-v1.0.0", "b-v2.0.0", "c-v0.1.0"], lightweight_tags=["v1.0.0"])
+    w.write_extension("a", code="a = 2\n")
+    w.write_extension("b", code="b = 2\n")
+    w.commit_and_push("a and b change")
+    return w
+
+
+def release(w, release_type, **inputs):
+    inputs = {"release_type": release_type, "create_github_release": True, "capture_screenshots": True, **inputs}
+    return w.run(RELEASE, inputs)
+
+
+def ok(run):
+    assert run.ok, f"failed at {run.failed_step}:\n{run.output}"
+    return run
+
+
+# --- patch / minor / major ----------------------------------------------------
+
+
+def test_patch_release(w):
+    before = w.main_sha()
+    run = ok(release(w, "patch"))
+
+    main = w.main_sha()
+    assert main != before and w.is_ancestor(before, main)
+    assert (w.version_at(main, "a"), w.version_at(main, "b"), w.version_at(main, "c")) == ("1.0.1", "2.0.1", "0.1.0")
+    assert {"a-v1.0.1", "b-v2.0.1"} <= w.tags()
+    assert w.tag_commit("a-v1.0.1") == main
+    [rel] = run.releases()
+    assert rel["argv"][2] == "v1.0.1"
+    assert "--prerelease" not in rel["argv"]
+    assert "Extensions Release v1.0.1" in rel["argv"]
+    assert rel["assets"] == {"a.zip": "1.0.1", "b.zip": "2.0.1", "c.zip": "0.1.0"}
+    assert w.tag_commit("v1.0.1") == main
+    assert run.calls("npm"), "the screenshot step runs for a real release"
+
+
+@pytest.mark.parametrize("kind, a, unified", [("minor", "1.1.0", "v1.1.0"), ("major", "2.0.0", "v2.0.0")])
+def test_minor_and_major(w, kind, a, unified):
+    run = ok(release(w, kind))
+    assert w.version_at(w.main_sha(), "a") == a
+    assert run.releases()[0]["argv"][2] == unified
+
+
+# --- rc -----------------------------------------------------------------------
+
+
+def test_candidate_never_touches_main(w):
+    before = w.main_sha()
+    run = ok(release(w, "rc"))
+
+    assert w.main_sha() == before, "a candidate must not push to main"
+    candidate = w.tag_commit("a-v1.0.1-rc.1")
+    assert w.tag_commit("b-v2.0.1-rc.1") == candidate
+    assert not w.is_ancestor(candidate, before)
+    assert w.is_ancestor(before, candidate), "the candidate is main plus the version bumps"
+    assert (w.version_at(candidate, "a"), w.version_at(candidate, "b"), w.version_at(candidate, "c")) == (
+        "1.0.1-rc.1", "2.0.1-rc.1", "0.1.0")
+    assert not any(t.startswith("c-v") and t != "c-v0.1.0" for t in w.tags()), "unchanged extensions get no tag"
+    assert not {"a-v1.0.1", "b-v2.0.1", "v1.0.1"} & w.tags(), "no real version is made"
+
+    [rel] = run.releases()
+    argv = rel["argv"]
+    assert argv[2] == "v1.0.1-rc.1"
+    assert "--prerelease" in argv and "--latest=false" in argv
+    assert argv[argv.index("--target") + 1] == candidate
+    assert w.tag_commit("v1.0.1-rc.1") == candidate
+    assert "Extensions Release Candidate v1.0.1-rc.1 (staging only)" in argv
+    assert rel["notes"].startswith("> [!WARNING]\n> **Release candidate, for staging only. Not a release.**")
+    assert rel["assets"] == {"a.zip": "1.0.1-rc.1", "b.zip": "2.0.1-rc.1", "c.zip": "0.1.0"}
+    assert not run.calls("npm"), "no screenshots for a candidate"
+    assert "Capture marketplace screenshots" in run.skipped
+
+
+def test_second_candidate_counts_up(w):
+    ok(release(w, "rc"))
+    w.write_extension("a", code="a = 3\n")
+    w.commit_and_push("fix found on staging")
+    run = ok(release(w, "rc"))
+    assert w.version_at(w.tag_commit("a-v1.0.1-rc.2"), "a") == "1.0.1-rc.2"
+    assert w.version_at(w.tag_commit("a-v1.0.1-rc.2"), "b") == "2.0.1-rc.2"
+    assert run.releases()[0]["argv"][2] == "v1.0.1-rc.2"
+
+
+def test_candidate_of_a_minor(w):
+    run = ok(release(w, "rc", rc_bump="minor"))
+    assert w.version_at(w.tag_commit("a-v1.1.0-rc.1"), "a") == "1.1.0-rc.1"
+    assert run.releases()[0]["argv"][2] == "v1.1.0-rc.1"
+    run = ok(release(w, "final"))
+    assert w.version_at(w.main_sha(), "a") == "1.1.0"
+    assert run.releases()[0]["argv"][2] == "v1.1.0"
+
+
+def test_candidate_without_github_release(w):
+    run = ok(release(w, "rc", create_github_release=False))
+    assert not run.releases()
+    assert "a-v1.0.1-rc.1" in w.tags()
+
+
+# --- final --------------------------------------------------------------------
+
+
+def test_final_releases_the_candidate(w):
+    ok(release(w, "rc"))
+    candidate = w.tag_commit("a-v1.0.1-rc.1")
+    before = w.main_sha()
+    run = ok(release(w, "final"))
+
+    main = w.main_sha()
+    assert w.is_ancestor(before, main) and main != before
+    assert (w.version_at(main, "a"), w.version_at(main, "b"), w.version_at(main, "c")) == ("1.0.1", "2.0.1", "0.1.0")
+    assert w.tag_commit("a-v1.0.1") == main
+    # the final's code is the candidate's, version fields aside
+    for ext in "abc":
+        assert w.show(main, f"extensions/{ext}/code.py") == w.show(candidate, f"extensions/{ext}/code.py")
+    [rel] = run.releases()
+    assert rel["argv"][2] == "v1.0.1"
+    assert "--prerelease" not in rel["argv"]
+    assert "Final of release candidate v1.0.1-rc.1" in rel["notes"]
+    assert rel["assets"] == {"a.zip": "1.0.1", "b.zip": "2.0.1", "c.zip": "0.1.0"}
+    assert run.calls("npm"), "the final captures screenshots like any real release"
+
+
+def test_final_of_the_latest_candidate(w):
+    ok(release(w, "rc"))
+    w.write_extension("a", code="a = 3\n")
+    w.commit_and_push("fix found on staging")
+    ok(release(w, "rc"))
+    run = ok(release(w, "final"))
+    assert w.version_at(w.main_sha(), "a") == "1.0.1"
+    assert "Final of release candidate v1.0.1-rc.2" in run.releases()[0]["notes"]
+
+
+def test_nothing_to_candidate_after_a_final(w):
+    ok(release(w, "rc"))
+    ok(release(w, "final"))
+    before, tags = w.main_sha(), w.tags()
+    run = ok(release(w, "rc"))
+    assert w.main_sha() == before and w.tags() == tags
+    assert not run.releases()
+
+
+def _refused(w, run, main_before, tags_before, message):
+    assert not run.ok and run.failed_step == "Bump versions", run.output
+    assert message in run.output, run.output
+    assert w.main_sha() == main_before and w.tags() == tags_before, "a refused run changes nothing"
+    assert not run.calls("gh")
+
+
+def test_final_refuses_code_changed_after_the_candidate(w):
+    ok(release(w, "rc"))
+    w.write_extension("a", code="a = 'untested'\n")
+    w.commit_and_push("a change after the candidate")
+    main, tags = w.main_sha(), w.tags()
+    _refused(w, release(w, "final"), main, tags, "extensions/a/code.py")
+
+
+def test_final_refuses_an_extension_without_a_candidate(w):
+    ok(release(w, "rc"))
+    w.write_extension("c", code="c = 2\n")
+    w.commit_and_push("c changes after the candidate")
+    main, tags = w.main_sha(), w.tags()
+    _refused(w, release(w, "final"), main, tags, "c changed since the last release but has no candidate")
+
+
+def test_final_refuses_without_any_candidate(w):
+    main, tags = w.main_sha(), w.tags()
+    _refused(w, release(w, "final"), main, tags, "no open release candidate")
+
+
+# --- real releases and candidates side by side -------------------------------
+
+
+def test_patch_after_a_candidate_ignores_it(w):
+    ok(release(w, "rc"))
+    run = ok(release(w, "patch"))
+    assert w.version_at(w.main_sha(), "a") == "1.0.1"
+    assert run.releases()[0]["argv"][2] == "v1.0.1"
+
+
+def test_a_candidate_version_on_main_is_refused(w):
+    w.write_extension("c", "0.1.1-rc.1")
+    w.commit_and_push("a candidate version committed to main by hand")
+    main, tags = w.main_sha(), w.tags()
+    _refused(w, release(w, "patch"), main, tags, "main holds real versions only")
+
+
+# --- publish-to-registry --------------------------------------------------------
+
+
+def publish(w, extension):
+    return w.run("publish-to-registry.yml", {"extension": extension, "network": "ic"},
+                 vars={"FILE_REGISTRY_CANISTER_ID": "aaaaa-aa"}, skip=("Configure dfx identity",))
+
+
+def test_publish_refuses_a_candidate(w):
+    w.write_extension("c", "0.1.1-rc.1")
+    w.commit_and_push("a candidate manifest")
+    run = publish(w, "c")
+    assert not run.ok and run.failed_step == "Publish extensions to registry"
+    assert "c v0.1.1-rc.1 is a release candidate" in run.output
+    assert not run.calls("dfx"), "nothing is uploaded"
+
+
+def test_publish_uploads_a_real_version(w):
+    run = ok(publish(w, "a"))
+    dfx = "\n".join(run.calls("dfx"))
+    assert "store_file" in dfx and "publish_namespace" in dfx and "ext/a/1.0.0" in dfx
