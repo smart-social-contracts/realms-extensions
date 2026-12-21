@@ -1,0 +1,46 @@
+name: Release Workflow Test
+
+# The release workflow runs by hand, rarely; it once stayed broken for a year
+# unnoticed. These dry runs execute its own steps against a throwaway repository
+# with a local origin (nothing reaches GitHub), for patch/minor/major, release
+# candidates and finals, plus publish-to-registry's refusal of candidates.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/scripts/**'
+      - '.github/workflows/extensions-release.yml'
+      - '.github/workflows/publish-to-registry.yml'
+      - '.github/workflows/release-workflow-test.yml'
+  pull_request:
+    paths:
+      - '.github/scripts/**'
+      - '.github/workflows/extensions-release.yml'
+      - '.github/workflows/publish-to-registry.yml'
+      - '.github/workflows/release-workflow-test.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Lint the workflows
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color -shellcheck= \
+            .github/workflows/extensions-release.yml \
+            .github/workflows/publish-to-registry.yml \
+            .github/workflows/release-workflow-test.yml
+
+      - name: Dry runs and version tests
+        run: |
+          pip install pytest pyyaml
+          python -m pytest -v .github/scripts/tests

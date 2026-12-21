@@ -45,6 +45,32 @@ gh workflow run extensions-release.yml \
 | **patch** | 1.0.0 → 1.0.1 | Bug fixes, minor updates |
 | **minor** | 1.0.0 → 1.1.0 | New features (backward compatible) |
 | **major** | 1.0.0 → 2.0.0 | Breaking changes |
+| **rc** | 1.0.0 → 1.0.1-rc.1, then 1.0.1-rc.2 | A release candidate, for staging only (`rc_bump` picks patch, minor or major) |
+| **final** | 1.0.1-rc.2 → 1.0.1 | Staging passed: the latest candidates become real versions |
+
+### Release candidates (staging first, then the real version)
+
+Staging runs test candidates; real versions are released only before production.
+
+```bash
+gh workflow run extensions-release.yml -f release_type=rc                    # 1.16.0 → 1.16.1-rc.1
+gh workflow run extensions-release.yml -f release_type=rc -f rc_bump=minor   # 1.16.0 → 1.17.0-rc.1
+gh workflow run extensions-release.yml -f release_type=final                 # 1.16.1-rc.N → 1.16.1
+```
+
+- **rc** bumps every extension changed since the last real release to `X.Y.Z-rc.N` (N counts up per
+  `X.Y.Z`) and commits that **off main**: only the tags (`<ext>-vX.Y.Z-rc.N`) are pushed, so main, and
+  every realms-gos pin of it, keeps real versions. The GitHub release `vX.Y.Z-rc.N` is a **pre-release**,
+  never Latest, titled and marked "staging only". No screenshots are captured for a candidate.
+- **final** releases exactly the latest candidate run: it refuses if anything under `extensions/` changed
+  on main since that candidate (other than the version fields), or if a changed extension has no
+  candidate. Then it works like a patch release, with the candidates' versions instead of new bumps.
+- **A candidate never goes to production.** Install it on staging only (from the pre-release's zips),
+  and never upload it to the production marketplace or file registry: a registry lists every version it
+  holds, and a realm's package manager offers them all. `publish-to-registry.yml` refuses candidates.
+
+The steps of both workflows run as dry runs in CI (`release-workflow-test.yml`, tests in
+`.github/scripts/tests/`), against a throwaway repository: nothing reaches GitHub.
 
 ## What Gets Released
 
