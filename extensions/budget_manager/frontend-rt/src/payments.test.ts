@@ -33,14 +33,14 @@ describe('a day in the realm\'s time zone', () => {
 
 describe('an overdue payment', () => {
 	it('is owed and past its due date', () => {
-		assert.equal(isOverdue(payment('T-1', { due_at: NOW - 1 }), NOW), true);
-		assert.equal(isOverdue(payment('T-1', { due_at: NOW }), NOW), false);
-		assert.equal(isOverdue(payment('T-1', { due_at: NOW + 60 }), NOW), false);
+		assert.equal(isOverdue(payment('T-1', { due_at: NOW - 1 }), NOW, MADRID), true);
+		assert.equal(isOverdue(payment('T-1', { due_at: NOW }), NOW, MADRID), false);
+		assert.equal(isOverdue(payment('T-1', { due_at: NOW + 60 }), NOW, MADRID), false);
 	});
 
 	it('is never one that was cancelled, or one with no due date', () => {
-		assert.equal(isOverdue(payment('T-1', { status: 'cancelled', due_at: NOW - 86_400 }), NOW), false);
-		assert.equal(isOverdue(payment('T-1', { due_at: null }), NOW), false);
+		assert.equal(isOverdue(payment('T-1', { status: 'cancelled', due_at: NOW - 86_400 }), NOW, MADRID), false);
+		assert.equal(isOverdue(payment('T-1', { due_at: null }), NOW, MADRID), false);
 	});
 });
 
@@ -85,7 +85,7 @@ describe('what is owed', () => {
 			payment('T-3', { amount: 7, symbol: 'ckBTC' }),
 			payment('T-4', { amount: 9_999, status: 'cancelled' }),
 		]);
-		assert.deepEqual(total, { REALM: 1_500, ckBTC: 7 });
+		assert.deepEqual(total, { REALM: 1_500n, ckBTC: 7n });
 	});
 });
 
@@ -111,7 +111,7 @@ describe('what is owed on a budget line', () => {
 			[payment('T-1', { budget: 'B-1', amount: 300 }), payment('T-2', { budget: 'B-5', amount: 200 }), payment('T-3', { budget: 'B-2', amount: 50 })],
 			lines,
 		);
-		assert.deepEqual(total, { 'ROADS:FY2026:capital': 500, 'ROADS:FY2026:upkeep': 50 });
+		assert.deepEqual(total, { 'ROADS:FY2026:capital': 500n, 'ROADS:FY2026:upkeep': 50n });
 	});
 
 	it('leaves out what is not owed, and what no line the realm lists is charged', () => {
@@ -133,5 +133,39 @@ describe('the parties of a payment', () => {
 		assert.equal(partyName('Fund:ROADS'), 'ROADS');
 		assert.equal(partyName('Organization:O-3'), 'O-3');
 		assert.equal(partyName('aaaaa-aa'), 'aaaaa-aa');
+	});
+});
+
+// A realm on GGG 0.3.1 replies money as digits and a due date as the last day it is due, YYYY-MM-DD, in its zone.
+describe('a realm that replies as GGG 0.3.1 writes', () => {
+	it('adds up amounts as digits exactly, above 2^53 too', () => {
+		const total = owed([
+			payment('T-1', { amount: '9007199254740993' }),
+			payment('T-2', { amount: '1' }),
+			payment('T-3', { amount: 2 }), // a number, as a realm before 0.3.1 replies
+			payment('T-4', { amount: '5', status: 'cancelled' }),
+		]);
+		assert.deepEqual(total, { REALM: 9_007_199_254_740_996n }); // as numbers, 2^53 + 1 is read as 2^53
+	});
+
+	it('is overdue only once its due day is over in the realm\'s zone', () => {
+		// NOW is 12 November 13:00 in Madrid.
+		assert.equal(isOverdue(payment('T-1', { due_at: '2026-11-12' }), NOW, MADRID), false);
+		assert.equal(isOverdue(payment('T-1', { due_at: '2026-11-11' }), NOW, MADRID), true);
+		assert.equal(isOverdue(payment('T-1', { due_at: '2026-11-11' }), at('2026-11-11T22:59:59Z'), MADRID), false);
+		assert.equal(isOverdue(payment('T-1', { due_at: '2026-11-11' }), at('2026-11-11T23:00:00Z'), MADRID), true);
+		assert.equal(isOverdue(payment('T-1', { due_at: '2026-11-11', status: 'cancelled' }), NOW, MADRID), false);
+	});
+
+	it('lists and sorts due days as it does due times', () => {
+		const days = [
+			payment('T-1', { due_at: '2026-11-20' }),
+			payment('T-2', { due_at: '2026-11-03' }),
+			payment('T-3', { due_at: '2026-12-01' }),
+			payment('T-4', { due_at: null }),
+		];
+		assert.deepEqual(listed(days, 'all', NOW, MADRID).map((p) => p.id), ['T-2', 'T-1', 'T-3', 'T-4']);
+		assert.deepEqual(listed(days, 'overdue', NOW, MADRID).map((p) => p.id), ['T-2']);
+		assert.deepEqual(listed(days, 'month', NOW, MADRID).map((p) => p.id), ['T-2', 'T-1']);
 	});
 });

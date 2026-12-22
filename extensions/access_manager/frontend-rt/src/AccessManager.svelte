@@ -5,7 +5,7 @@
 		isNarrowViewport,
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
-	import { ONE, formatPercent, toRatio } from '../../../_shared/frontend/units';
+	import { ONE, formatPercent, moneyArg, toRatio, units, type Amount } from '../../../_shared/frontend/units';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -235,6 +235,13 @@
 		return Number.isFinite(n) ? n : fallback;
 	}
 
+	/** Base units a person typed, as money is sent (``moneyArg``: every digit kept above 2^53); ``fallback`` when
+	 *  they typed no number. */
+	function baseUnits(value: string, fallback: Amount): number | string {
+		const digits = /^-?\d+/.exec(String(value ?? '').trim())?.[0];
+		return moneyArg(digits ?? fallback);
+	}
+
 	function person(principal: string): { principal: string; nickname: string } {
 		return { principal, nickname: nicknames.get(principal) || '' };
 	}
@@ -258,7 +265,7 @@
 			title: p?.title || String(p?.id ?? ''),
 			profile: p?.profile || '',
 			headcount: Number(p?.headcount) || 1,
-			salary_amount: Number(p?.salary) || 0,
+			salary_amount: units(p?.salary), // a number, or digits from a realm on GGG 0.3.1: exact either way
 			salary_period: p?.salary_period || 'monthly',
 			status: p?.status || 'open',
 			filled: holders.length,
@@ -392,7 +399,7 @@
 			position: `${slug(deptName) || 'department'}.${slug(title) || Date.now().toString(36)}`,
 			title,
 			headcount: int(newPosHeadcount, 1),
-			salary: int(newPosSalary, 0),
+			salary: baseUnits(newPosSalary, 0),
 		};
 		if (newPosProfile.trim()) args.profile = newPosProfile.trim();
 		if (await change('position_create', args, () => `Position "${title}" created`)) {
@@ -416,7 +423,7 @@
 			position: pos.key,
 			title: posDraft.title.trim(),
 			headcount: int(posDraft.headcount, pos.headcount),
-			salary: int(posDraft.salary, pos.salary_amount),
+			salary: baseUnits(posDraft.salary, pos.salary_amount),
 		}, () => `Position "${pos.title}" updated`);
 		if (reply) {
 			editingPosition = null;

@@ -4,11 +4,15 @@
  * only which parcels lie in which zone, so a planning zone has no shape to draw on the map.
  */
 
+import { isDayText, secondsOf, type RealmDay } from '../../../_shared/frontend/realm-day.ts';
+import { formatInZone } from '../../../_shared/frontend/realm-time.ts';
+
 /** The most zones a parcel lies in (realms-gos `api/assets.py` ZONES_MAX, ggg I-AST-6). */
 export const MAX_ZONES = 8;
 
 export type Zone = { id: string; name: string; kind: string };
-export type Licence = { id: string; kind: string; holder: string; status: string; expires_at: number; land: string };
+/** ``expires_at``: seconds from a realm before GGG 0.3.1, the last day it holds (YYYY-MM-DD) from it on, 0 for none. */
+export type Licence = { id: string; kind: string; holder: string; status: string; expires_at: RealmDay; land: string };
 
 /** Whether an id is that of a member's home cell, an h3 index: 15 hex digits, the first an 8. */
 export function isHomeCell(id: string): boolean {
@@ -82,10 +86,19 @@ export function licencesByParcel(rows: unknown[]): Map<string, Licence[]> {
 			kind: String(row.kind ?? ''),
 			holder: String(row.holder ?? ''),
 			status: String(row.status ?? ''),
-			expires_at: Number(row.expires_at) || 0,
+			// A day (GGG 0.3.1) is kept as it is: Number() of "2027-06-30" would drop the expiry.
+			expires_at: isDayText(row?.expires_at) ? row.expires_at : (secondsOf(row?.expires_at) ?? 0),
 			land,
 		};
 		byParcel.set(land, [...(byParcel.get(land) ?? []), licence]);
 	}
 	return byParcel;
+}
+
+/** When a licence expires, as the registry says it: the last day it holds (GGG 0.3.1), or the time in the realm's
+ *  zone that a realm before it replied; the empty text for one that does not expire. */
+export function licenceExpiry(expires: RealmDay, zone: string): string {
+	if (isDayText(expires)) return expires;
+	const seconds = secondsOf(expires);
+	return seconds === null ? '' : formatInZone(seconds, zone);
 }

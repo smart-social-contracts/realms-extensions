@@ -1,6 +1,7 @@
 <script lang="ts">
 	import StageBar, { STAGE_COLORS } from './StageBar.svelte';
 	import { byFund, slotOf, stagesOf, type BudgetLine, type StageName, type Stages } from './stages.ts';
+	import type { Amount } from '../../../_shared/frontend/units.ts';
 	import { t } from './lib/i18n';
 
 	/**
@@ -19,15 +20,15 @@
 		period: string;
 		lines: BudgetLine[];
 		pending: BudgetLine[];
-		fmt: (raw: number) => string;
+		fmt: (raw: Amount) => string;
 		narrow: boolean;
 		/** A line to point at, e.g. the one a payment is charged to. */
 		focus: BudgetLine | null;
 		/** What is owed and not yet paid on each line, by slot: the part of its actual money that has not been paid. */
-		owed: Record<string, number>;
+		owed: Record<string, bigint>;
 	} = $props();
 
-	const owedOn = (line: BudgetLine) => owed[slotOf(line)] ?? 0;
+	const owedOn = (line: BudgetLine) => owed[slotOf(line)] ?? 0n;
 
 	const funds = $derived(byFund(lines));
 	// A line of another version or period is not among those in force: the page says so rather than show nothing.

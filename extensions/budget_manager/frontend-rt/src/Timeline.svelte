@@ -18,13 +18,13 @@
 		epochs = [],
 		nowTs = 0,
 		selected = '',
-		format = (v: number) => String(v),
+		format = (v: number | bigint) => String(v),
 		onselect = (_id: string) => {},
 	}: {
 		epochs: Epoch[];
 		nowTs: number;
 		selected: string;
-		format?: (v: number) => string;
+		format?: (v: number | bigint) => string;
 		onselect?: (id: string) => void;
 	} = $props();
 

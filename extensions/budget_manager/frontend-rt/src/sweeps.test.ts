@@ -79,8 +79,12 @@ describe('the sweeps of a realm', () => {
 			sweep('SW-3', { amount: 5_000, status: 'failed' }),
 			sweep('SW-4', { amount: 7, symbol: 'ckBTC' }),
 		]);
-		assert.deepEqual(total, { REALM: 990, ckBTC: 7 });
+		assert.deepEqual(total, { REALM: 990n, ckBTC: 7n });
 		assert.deepEqual(swept([]), {});
+		// From GGG 0.3.1 on the realm replies the amounts as digits: summed exactly, above 2^53 too.
+		assert.deepEqual(swept([sweep('SW-5', { amount: '9007199254740993', status: 'booked' }), sweep('SW-6', { amount: '1', status: 'sent' })]), {
+			REALM: 9_007_199_254_740_994n,
+		});
 	});
 
 	it('are listed newest first', () => {

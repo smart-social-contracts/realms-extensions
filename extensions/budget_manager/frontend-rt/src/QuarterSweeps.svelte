@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Day from './Day.svelte';
 	import { bookingOf, idOnQuarter, newestFirst, swept, type BookedEntry, type Sweep, type SweepRule } from './sweeps.ts';
+	import { units, type Amount } from '../../../_shared/frontend/units.ts';
 	import { t } from './lib/i18n';
 
 	/**
@@ -29,7 +30,7 @@
 		names: Record<string, string>;
 		canRead: boolean;
 		zone: string;
-		fmtIn: (raw: number, symbol: string) => string;
+		fmtIn: (raw: Amount, symbol: string) => string;
 		narrow: boolean;
 	} = $props();
 
@@ -67,7 +68,7 @@
 		<ul class="text-xs text-gray-500">
 			{#each booked.entries as entry (entry.id)}
 				<li>
-					{entry.debit > 0
+					{units(entry.debit) > 0n
 						? t('entry_debit', { category: entry.category, amount: fmtIn(entry.debit, sweep.symbol) })
 						: t('entry_credit', { category: entry.category, amount: fmtIn(entry.credit, sweep.symbol) })}
 				</li>
@@ -129,7 +130,7 @@
 							<div class="min-w-0">
 								<div class="font-medium text-gray-900">{role === 'capital' ? (names[sweep.quarter] ?? sweep.quarter) : sweep.id}</div>
 								<div class="text-xs text-gray-500">
-									<Day epoch={sweep.created_at} {zone} />
+									<Day value={sweep.created_at} {zone} />
 									{#if role === 'capital'}{' · '}{t('sweep_quarter_side', { id: idOnQuarter(sweep) })}{/if}
 								</div>
 							</div>
@@ -156,7 +157,7 @@
 				<tbody class="divide-y divide-gray-100">
 					{#each history as sweep (sweep.id)}
 						<tr class="align-top" data-sweep={sweep.id}>
-							<td class="py-2 pr-3 text-gray-900"><Day epoch={sweep.created_at} {zone} /></td>
+							<td class="py-2 pr-3 text-gray-900"><Day value={sweep.created_at} {zone} /></td>
 							<td class="py-2 pr-3 text-gray-600">
 								{#if role === 'capital'}
 									{names[sweep.quarter] ?? sweep.quarter}
@@ -168,7 +169,7 @@
 							<td class="py-2 pr-3 text-gray-600">{sweep.fund} → {sweep.into}</td>
 							<td class="py-2 pr-3 text-right tabular-nums font-medium text-gray-900">
 								{fmtIn(sweep.amount, sweep.symbol)}
-								{#if sweep.fee > 0}<div class="text-xs font-normal text-gray-400">{t('sweep_fee', { fee: fmtIn(sweep.fee, sweep.symbol) })}</div>{/if}
+								{#if units(sweep.fee) > 0n}<div class="text-xs font-normal text-gray-400">{t('sweep_fee', { fee: fmtIn(sweep.fee, sweep.symbol) })}</div>{/if}
 							</td>
 							<td class="py-2 pr-3">{@render status(sweep)}</td>
 							{#if bookings}<td class="py-2">{@render booking(sweep)}</td>{/if}

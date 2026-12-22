@@ -18,11 +18,11 @@
 	let {
 		nodes = [],
 		links = [],
-		format = (v: number) => String(v),
+		format = (v: number | bigint) => String(v),
 	}: {
 		nodes: SankeyNode[];
 		links: SankeyLink[];
-		format?: (v: number) => string;
+		format?: (v: number | bigint) => string;
 	} = $props();
 
 	const W = 960;
