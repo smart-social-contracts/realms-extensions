@@ -1,13 +1,10 @@
 {
   "name": "vault-e2e-tests",
   "version": "1.0.0",
-  "description": "End-to-end tests for Vault extension",
+  "description": "UI tests of the vault extension, on a local realm (realms local start) with a local ckBTC-style ledger",
   "private": true,
   "scripts": {
-    "test": "playwright test",
-    "test:headed": "playwright test --headed",
-    "test:debug": "playwright test --debug",
-    "test:ui": "playwright test --ui"
+    "test": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "1.52.0",

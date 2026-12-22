@@ -6,44 +6,22 @@ Thank you for your interest in contributing to the Vault Manager extension for R
 
 ### Prerequisites
 - Python 3.10.7
-- dfx (Internet Computer SDK)
-- Realms CLI (installed via pip or from source)
+- Realms CLI (`pip install realms-gos`); `realms local start` installs icp-cli if it is missing
+- Node.js 20+
 
 ### Setup Steps
 
-1. **Clone Realms Repository**
+1. **Start a local realm** (icp-cli and PocketIC, the released realm canisters)
    ```bash
-   git clone https://github.com/smart-social-contracts/realms-gos.git
-   cd realms
-   git checkout v1.2.3  # Use specific version for compatibility
+   realms local start --yes
    ```
 
-2. **Install Realms CLI in Development Mode**
+2. **Publish this checkout's vault and launch the realm**, from the realms-extensions repository root
    ```bash
-   pip install -e cli/
-   ```
-
-3. **Clone This Extension Repository**
-   ```bash
-   cd ..
-   git clone https://github.com/smart-social-contracts/realms-extension-vault.git
-   cd realms-extension-vault
-   ```
-
-4. **Install Extension Locally**
-   ```bash
-   cd ../realms
-   realms extension install --source ../realms-extension-vault/
-   ```
-
-5. **Start Local Network**
-   ```bash
-   dfx start --clean --background
-   ```
-
-6. **Deploy for Testing**
-   ```bash
-   realms realm deploy --network local
+   (cd extensions/vault/frontend-rt && npm install && npm run build)
+   (cd /tmp && realms new codex ci-codex)
+   realms local publish extensions/vault /tmp/ci-codex --install
+   realms local setup --codex ci_codex
    ```
 
 ## Project Structure
@@ -74,16 +52,14 @@ realms-extension-vault/
 ### Backend Changes
 
 1. Edit files in `backend/` directory
-2. Test locally:
+2. Publish it to your local realm again:
    ```bash
-   cd ../realms
-   realms extension install --source ../realms-extension-vault/
-   realms realm deploy --network local
+   realms local publish extensions/vault --install
    ```
 
-3. Verify changes:
+3. Verify changes: the vault's screens read the realm's treasury operations, which you can call too:
    ```bash
-   dfx canister call realm_backend extension_call '("vault", "get_status", "{}")'
+   realms local call treasury_view '{}'
    ```
 
 ### Frontend Changes
@@ -98,10 +74,7 @@ realms-extension-vault/
 
 ### Testing
 
-```bash
-cd realms-extension-vault
-pytest tests/ -v
-```
+The UI test runs on a local realm: see [tests/e2e/README.md](tests/e2e/README.md).
 
 ## Code Style
 
@@ -168,10 +141,7 @@ test: add integration tests for transfer function
    - Update documentation
    - Follow code style guidelines
 
-4. **Run tests**
-   ```bash
-   pytest tests/ -v
-   ```
+4. **Run the UI test** ([tests/e2e/README.md](tests/e2e/README.md))
 
 5. **Commit your changes**
    ```bash

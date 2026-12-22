@@ -1,0 +1,85 @@
+name: Vault UI test (local realm)
+
+# Starts a realm on the runner with `realms local start`, installs the vault extension from this checkout, gives the
+# realm a token on a ckBTC-style ledger of its own (DFINITY's ICRC-1 ledger, deployed on the same local network), and
+# drives the vault's UI in Playwright: an invoice paid on the ledger is booked, looked up, and partly paid out. Each
+# step is checked on the ledger and in the realm's books afterwards. Needs no shared test realm and no mainnet token.
+
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'extensions/vault/**'
+      - 'extensions/_shared/testing/e2e/**'
+      - '.github/actions/local-realm/**'
+      - '.github/workflows/vault-local-e2e.yml'
+  pull_request:
+    paths:
+      - 'extensions/vault/**'
+      - 'extensions/_shared/testing/e2e/**'
+      - '.github/actions/local-realm/**'
+      - '.github/workflows/vault-local-e2e.yml'
+  schedule:
+    # Nightly against the newest realm release, pre-releases included: the break to catch is an extension
+    # that no longer loads on the realm about to ship
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+    inputs:
+      realms_version:
+        description: 'Realms release to run (latest, newest including pre-releases, or a tag)'
+        default: latest
+        type: string
+
+jobs:
+  release:
+    # Skips the test, with the reason, when the realm release cannot run this checkout's extensions.
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      supported: ${{ steps.release.outputs.supported }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: release
+        uses: ./.github/actions/realm-release
+        with:
+          version: ${{ inputs.realms_version || (github.event_name == 'schedule' && 'newest' || 'latest') }}
+
+  e2e:
+    needs: release
+    if: needs.release.outputs.supported == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Local realm with the vault extension
+        uses: ./.github/actions/local-realm
+        with:
+          extension: extensions/vault
+          realms-version: ${{ needs.release.outputs.tag }}
+
+      - name: Install the test dependencies
+        run: |
+          npm install --no-audit --no-fund --prefix extensions/_shared/testing/e2e
+          npm install --no-audit --no-fund --prefix extensions/vault/tests/e2e
+          npx --prefix extensions/vault/tests/e2e playwright install --with-deps chromium
+
+      - name: Vault UI test
+        working-directory: extensions/vault/tests/e2e
+        run: npx playwright test
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vault-local-e2e
+          path: |
+            extensions/vault/tests/e2e/playwright-report
+            extensions/vault/tests/e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 14

@@ -48,11 +48,8 @@ htmlcov/
 
 # Logs
 *.log
-dfx.log
-dfx2.log
 
 # Realms
-.dfx/
 .basilisk/
 .realms/
 canister_ids.json
