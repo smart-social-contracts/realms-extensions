@@ -32,7 +32,7 @@ export function parseRealmSlugFromPath(pathname: string): string | null {
 export function isRawCanisterHost(hostname: string): boolean {
 	const host = String(hostname || '').toLowerCase();
 	if (CANISTER_HOST.test(host)) return true;
-	// dfx local: <canister-id>.localhost
+	// A local network: <canister-id>.localhost
 	if (host.endsWith('.localhost') && host !== 'localhost') return true;
 	return false;
 }

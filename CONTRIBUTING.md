@@ -6,7 +6,7 @@ Thank you for your interest in contributing to the Vault Manager extension for R
 
 ### Prerequisites
 - Python 3.10.7
-- dfx (Internet Computer SDK)
+- icp-cli (`npm install -g @icp-sdk/icp-cli`)
 - Realms CLI (installed via pip or from source)
 
 ### Setup Steps

@@ -325,7 +325,7 @@ export function getPaymentCliCommand(info: Record<string, unknown> | null): stri
 	if (!info) return '';
 	const token = String(info.currency || 'token').toLowerCase();
 	const subaccount = info.subaccount ? `; subaccount = opt blob "${hexToBlob(String(info.subaccount))}"` : '';
-	return `dfx canister call ${token}_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}"${subaccount} }; amount = ${info.amount_raw ?? 0} })' --network ic`;
+	return `icp canister call ${token}_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}"${subaccount} }; amount = ${info.amount_raw ?? 0} })' -e ic`;
 }
 
 function hexToBlob(hex: string): string {

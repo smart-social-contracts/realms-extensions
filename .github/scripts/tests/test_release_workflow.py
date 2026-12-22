@@ -216,8 +216,8 @@ def test_a_candidate_version_on_main_is_refused(w):
 
 
 def publish(w, extension):
-    return w.run("publish-to-registry.yml", {"extension": extension, "network": "ic"},
-                 vars={"FILE_REGISTRY_CANISTER_ID": "aaaaa-aa"}, skip=("Configure dfx identity",))
+    return w.run("publish-to-registry.yml", {"extension": extension},
+                 vars={"FILE_REGISTRY_CANISTER_ID": "aaaaa-aa"}, skip=("Configure the publisher identity",))
 
 
 def test_publish_refuses_a_candidate(w):
@@ -226,13 +226,13 @@ def test_publish_refuses_a_candidate(w):
     run = publish(w, "c")
     assert not run.ok and run.failed_step == "Publish extensions to registry"
     assert "c v0.1.1-rc.1 is a release candidate" in run.output
-    assert not run.calls("dfx"), "nothing is uploaded"
+    assert not run.calls("icp"), "nothing is uploaded"
 
 
 def test_publish_uploads_a_real_version(w):
     run = ok(publish(w, "a"))
-    dfx = "\n".join(run.calls("dfx"))
-    assert "store_file" in dfx and "publish_namespace" in dfx and "ext/a/1.0.0" in dfx
+    icp = "\n".join(run.calls("icp"))
+    assert "store_file" in icp and "publish_namespace" in icp and "ext/a/1.0.0" in icp
 
 
 # --- the real realms CLI (network) ---------------------------------------------

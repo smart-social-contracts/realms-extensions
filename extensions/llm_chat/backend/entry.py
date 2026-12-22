@@ -23,9 +23,8 @@ def get_realm_data(args: str = "") -> str:
     Returns ``{"json", "principal_id", "timestamp"}``, where ``json`` is a
     nested JSON document of realm state scoped to the caller.
 
-        dfx canister call realm_backend extension_sync_call \\
-          '("llm_chat", "get_realm_data", "{}")' --output=json \\
-          | jq -r '.response' | jq -r '.json' | jq .
+        icp canister call realm_backend extension_sync_call \\
+          '("llm_chat", "get_realm_data", "{}")'
     """
     caller = ctx.caller()
     timestamp = ctx.now()

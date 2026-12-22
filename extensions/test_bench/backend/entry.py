@@ -3,7 +3,7 @@
 Kept deliberately minimal: it is the thing you call to confirm the extension
 call path itself works, so it should fail only when that path is broken.
 
-dfx canister call realm_backend extension_sync_call '(
+icp canister call realm_backend extension_sync_call '(
   "test_bench", "get_data", "{\"some_param\": false}"
 )'
 """

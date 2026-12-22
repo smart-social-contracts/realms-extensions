@@ -4,7 +4,7 @@ The steps come from the workflow file itself. They run with `bash -e`, as on a
 runner, in a clone of a throwaway repository whose `origin` is a local bare
 repository, so pushes land there and nothing reaches GitHub. Steps that `uses:`
 an action are skipped (the clone stands in for actions/checkout). `gh`, `realms`,
-`pip`, `pipx`, `npm`, `npx`, `node` and `dfx` are stubs that log their calls; the `gh`
+`pip`, `pipx`, `npm`, `npx`, `node` and `icp` are stubs that log their calls; the `gh`
 stub creates a release's tag in the bare origin like GitHub does (at --target,
 else at main). With stubs=False the steps use the real tools (network), for the
 steps that need the real realms CLI.
@@ -69,7 +69,7 @@ fi
 exec "$REAL_GIT" "$@"
 ''',
 }
-LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node", "dfx")
+LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node", "icp")
 
 
 class Workspace:

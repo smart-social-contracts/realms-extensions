@@ -1,5 +1,5 @@
 {
-  "_comment": "Point the extension dev server at a realm you run. Fill the ids from `casals export` (or `dfx canister id` for a local replica); no environment ids are committed here.",
+  "_comment": "Point the extension dev server at a realm you run. Fill the ids from `casals export` (or `icp canister status <name> -i` for a local network); no environment ids are committed here.",
   "locale": "en",
   "network": "local",
   "testIdentityIndex": 0,
