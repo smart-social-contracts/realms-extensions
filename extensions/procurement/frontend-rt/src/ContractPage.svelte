@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { formatInZone } from '../../../_shared/frontend/realm-time';
+	import { hasDay, type RealmDay } from '../../../_shared/frontend/realm-day';
+	import type { Amount } from '../../../_shared/frontend/units';
 	import AmendmentForm from './AmendmentForm.svelte';
 	import { t } from './lib/i18n';
 	import {
@@ -56,12 +58,12 @@
 	let decimals = $derived(contract ? decimalsFor(contract.symbol, facts) : 0);
 	let holder = $derived(contract?.framework ? holderOf(contract.framework, facts.externals, facts.realms) : null);
 
-	function amount(value: number) {
+	function amount(value: Amount) {
 		return money(value, contract?.symbol ?? '', decimals);
 	}
 
-	function day(epoch: number) {
-		return dayIn(epoch, facts.zone) || '—';
+	function day(value: RealmDay) {
+		return dayIn(value, facts.zone) || '—';
 	}
 
 	async function load() {
@@ -164,7 +166,7 @@
 				</div>
 				<div>
 					<dt class="text-gray-500">{t('term_ends_at')}</dt>
-					<dd data-testid="contract-ends">{contract.ends_at ? day(contract.ends_at) : t('no_end')}</dd>
+					<dd data-testid="contract-ends">{hasDay(contract.ends_at) ? day(contract.ends_at) : t('no_end')}</dd>
 				</div>
 				{#if contract.kind || contract.procedure}
 					<div>

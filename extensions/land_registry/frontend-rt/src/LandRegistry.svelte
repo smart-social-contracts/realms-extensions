@@ -10,6 +10,7 @@
 		NO_ZONE,
 		inZone,
 		isDefinedZone,
+		licenceExpiry,
 		licencesByParcel,
 		planningZones,
 		sameZones,
@@ -888,7 +889,7 @@
 								{#each selectedLicences as licence (licence.id)}
 									<li data-testid="licence">
 										<strong>{licence.kind}</strong> · {licenceStatus(licence.status)} · {refLabel(licence.holder)}
-										{#if licence.expires_at}<span class="muted"> · {t('licence_until', { date: formatInZone(licence.expires_at, realmZone) })}</span>{/if}
+										{#if licenceExpiry(licence.expires_at, realmZone)}<span class="muted"> · {t('licence_until', { date: licenceExpiry(licence.expires_at, realmZone) })}</span>{/if}
 									</li>
 								{/each}
 							</ul>

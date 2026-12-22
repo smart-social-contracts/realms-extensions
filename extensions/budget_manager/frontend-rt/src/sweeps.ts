@@ -1,3 +1,5 @@
+import { units, type Amount } from '../../../_shared/frontend/units.ts';
+
 /**
  * Quarter sweeps (ggg I-FED-5 to I-FED-7): a quarter moves what its fund holds, all but what it keeps, into a fund of
  * its capital. The quarter records each sweep as `<id>`; the capital books it once, as `<quarter>/<id>`.
@@ -7,7 +9,7 @@ export interface SweepRule {
 	fund: string;
 	symbol: string;
 	into: string;
-	keep: number;
+	keep: Amount;
 }
 
 export interface Sweep {
@@ -16,8 +18,9 @@ export interface Sweep {
 	fund: string;
 	symbol: string;
 	into: string;
-	amount: number;
-	fee: number;
+	// Money: a number, or a string of digits from GGG 0.3.1 on.
+	amount: Amount;
+	fee: Amount;
 	created_at: number;
 	block: string | null;
 	status: string;
@@ -30,8 +33,8 @@ export interface BookedEntry {
 	transaction: string;
 	category: string;
 	kind: string;
-	debit: number;
-	credit: number;
+	debit: Amount;
+	credit: Amount;
 	sweep: string;
 }
 
@@ -73,9 +76,9 @@ export function hasMoved(sweep: Sweep): boolean {
 }
 
 /** What the sweeps that moved add up to, by token. */
-export function swept(sweeps: Sweep[]): Record<string, number> {
-	const total: Record<string, number> = {};
-	for (const sweep of sweeps.filter(hasMoved)) total[sweep.symbol] = (total[sweep.symbol] ?? 0) + sweep.amount;
+export function swept(sweeps: Sweep[]): Record<string, bigint> {
+	const total: Record<string, bigint> = {};
+	for (const sweep of sweeps.filter(hasMoved)) total[sweep.symbol] = (total[sweep.symbol] ?? 0n) + units(sweep.amount);
 	return total;
 }
 

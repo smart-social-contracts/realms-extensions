@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { formatUnits, toBaseUnits } from '../../../_shared/frontend/units';
+	import { formatUnits, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
 	import { t } from './lib/i18n';
 	import {
 		amendment,
@@ -32,7 +32,7 @@
 
 	let decimals = $derived(decimalsFor(contract.symbol, facts));
 
-	function amounts(amount: number) {
+	function amounts(amount: Amount) {
 		return formatUnits(amount, decimals);
 	}
 
@@ -56,7 +56,8 @@
 	let total = $derived(
 		split.length ? splitTotal(split.map((row) => ({ period: row.period, amount: toBaseUnits(row.amount, decimals) ?? 0 }))) : null,
 	);
-	let wanted = $derived(toBaseUnits(value, decimals));
+	let typed = $derived(toBaseUnits(value, decimals));
+	let wanted = $derived(typed === null ? null : units(typed));
 
 	function addPeriod() {
 		split = [...split, { period: '', amount: '' }];

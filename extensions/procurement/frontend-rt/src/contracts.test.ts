@@ -130,7 +130,7 @@ describe('what an amendment changed', () => {
 
 	it('writes a split as its periods', () => {
 		assert.equal(splitText(lane.split, 'REALM', 2, 'en-US'), 'FY2026 30,000 REALM · FY2027 20,000 REALM');
-		assert.equal(splitTotal(lane.split), 5_000_000);
+		assert.equal(splitTotal(lane.split), 5_000_000n);
 	});
 });
 
@@ -215,5 +215,71 @@ describe('the holder of a framework agreement', () => {
 		assert.equal(holderOf(held(capital), externals, realms).name, 'Spain');
 		assert.deepEqual(holderOf(held('aaaaa-aa'), externals, realms), { kind: 'realm', id: 'aaaaa-aa', name: null, body: '' });
 		assert.deepEqual(realms, { [capital]: 'Spain' });
+	});
+});
+
+// The same contract as a realm on GGG 0.3.1 replies it: money as digits, the days of its term as YYYY-MM-DD.
+const laneDays: Contract = {
+	...lane,
+	value: '5000000',
+	starts_at: '2026-01-01',
+	ends_at: '2026-03-31',
+	split: [
+		{ period: 'FY2026', amount: '3000000' },
+		{ period: 'FY2027', amount: '2000000' },
+	],
+};
+
+describe('a contract as a realm on GGG 0.3.1 replies it', () => {
+	const same = {
+		value: '50000',
+		split: [
+			{ period: 'FY2026', amount: '30000' },
+			{ period: 'FY2027', amount: '20000' },
+		],
+		starts: '2026-01-01',
+		ends: '2026-03-31',
+	};
+
+	it('shows its days and its money as a realm before it does', () => {
+		assert.equal(dayIn(laneDays.starts_at, MADRID), '2026-01-01');
+		assert.equal(dayIn(laneDays.ends_at, 'Pacific/Kiritimati'), '2026-03-31');
+		assert.equal(dayIn(null, MADRID), '');
+		assert.equal(money(laneDays.value, 'REALM', 2, 'en-US'), money(lane.value, 'REALM', 2, 'en-US'));
+		assert.equal(splitText(laneDays.split, 'REALM', 2, 'en-US'), 'FY2026 30,000 REALM · FY2027 20,000 REALM');
+		assert.equal(splitTotal(laneDays.split), 5_000_000n);
+	});
+
+	it('files nothing for a form left as it is (digits are not a change of the number)', () => {
+		assert.deepEqual(amendment(termsOf(laneDays), same, 2, MADRID), { problem: 'nothing_changed' });
+		assert.deepEqual(termChanges(termsOf(lane), { ...termsOf(lane), value: '5000000', split: laneDays.split }), []);
+	});
+
+	it('writes a changed day as the realm writes days, an end as the last day it covers', () => {
+		assert.deepEqual(amendment(termsOf(laneDays), { ...same, ends: '2026-06-30' }, 2, MADRID), { args: { ends_at: '2026-06-30' } });
+		assert.deepEqual(amendment(termsOf(laneDays), { ...same, starts: '2026-02-01' }, 2, MADRID), { args: { starts_at: '2026-02-01' } });
+		assert.deepEqual(amendment(termsOf(laneDays), { ...same, ends: '' }, 2, MADRID), { args: { ends_at: 0 } });
+		// A realm that replies seconds takes seconds, as before.
+		assert.deepEqual(amendment(termsOf(lane), { ...same, ends: '2026-06-30' }, 2, MADRID), {
+			args: { ends_at: seconds('2026-06-30T00:00:00+02:00') },
+		});
+	});
+
+	it('keeps every digit of an amount above 2^53, read, summed and written', () => {
+		const big: Contract = {
+			...laneDays,
+			value: '9007199254740993',
+			split: [
+				{ period: 'FY2026', amount: '9007199254740992' },
+				{ period: 'FY2027', amount: '1' },
+			],
+		};
+		assert.equal(splitTotal(big.split), 9_007_199_254_740_993n); // as numbers: ...992
+		assert.equal(money(big.value, 'REALM', 0, 'en-US'), '9,007,199,254,740,993 REALM');
+		const form = { ...same, value: '9007199254740994', split: [] };
+		assert.deepEqual(amendment(termsOf(big), form, 0, MADRID), { args: { value: '9007199254740994', split: [] } });
+		assert.deepEqual(amendment(termsOf(big), { ...form, value: '9007199254740993', split: [{ period: 'FY2026', amount: '9007199254740992' }, { period: 'FY2027', amount: '1' }] }, 0, MADRID), {
+			problem: 'nothing_changed',
+		});
 	});
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { MAX_ZONES, NO_ZONE, inZone, isDefinedZone, isHomeCell, licencesByParcel, planningZones, sameZones, toggleZone, zoneName, zonesOf } from './planning.ts';
+import { MAX_ZONES, NO_ZONE, inZone, isDefinedZone, isHomeCell, licenceExpiry, licencesByParcel, planningZones, sameZones, toggleZone, zoneName, zonesOf } from './planning.ts';
 
 const HOME = '871f1d489ffffff'; // a member's home cell, an h3 index
 const SEAFRONT = { id: 'seafront', name: 'Seafront', kind: 'planning' };
@@ -148,5 +148,22 @@ describe('the strings in every language', () => {
 			assert.deepEqual(Object.keys(other).sort(), Object.keys(english).sort(), locale);
 			for (const key of Object.keys(english)) assert.deepEqual(placeholders(other[key]), placeholders(english[key]), `${locale} ${key}`);
 		}
+	});
+});
+
+describe('a licence expiry as a realm on GGG 0.3.1 replies it', () => {
+	it('keeps the last day it holds, which Number() turned into no expiry at all', () => {
+		const byParcel = licencesByParcel([
+			{ id: 'LIC-7', kind: 'building', holder: 'User:carol', status: 'active', expires_at: '2027-06-30', land: 'L-1' },
+			{ id: 'LIC-8', kind: 'building', holder: 'User:dan', status: 'active', expires_at: '1900000000', land: 'L-1' },
+		]);
+		assert.deepEqual(byParcel.get('L-1')?.map((l) => l.expires_at), ['2027-06-30', 1_900_000_000]);
+	});
+
+	it('shows a day as it is, seconds as the time in the realm\'s zone, and nothing for none', () => {
+		assert.equal(licenceExpiry('2027-06-30', 'Europe/Madrid'), '2027-06-30');
+		assert.equal(licenceExpiry(1_900_000_000, 'UTC'), '2030-03-17 17:46 UTC');
+		assert.equal(licenceExpiry(0, 'UTC'), '');
+		assert.equal(licenceExpiry(null, 'UTC'), '');
 	});
 });

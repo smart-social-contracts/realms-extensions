@@ -12,7 +12,8 @@
 	} from '../../../_shared/frontend/mobile-chrome';
 	import { applied, governorOf, voteGate } from '../../../_shared/frontend/governed';
 	import { UTC, isKnownZone } from '../../../_shared/frontend/realm-time';
-	import { ONE, formatPercent, toRatio } from '../../../_shared/frontend/units';
+	import { ONE, formatPercent, toRatio, units, type Amount } from '../../../_shared/frontend/units';
+	import { endOf, isDayText, startOf } from '../../../_shared/frontend/realm-day';
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { formatMoney } from './money.ts';
 	import { owedOnLines, type Payment } from './payments.ts';
@@ -138,15 +139,17 @@
 		return PERIODS[length || ''] ?? (length ? `${length} periods` : '');
 	}
 
-	function fmt(raw: number): string {
+	function fmt(raw: Amount): string {
 		return formatMoney(raw, decimals, currency);
 	}
 
 	/** ``raw`` of the token ``symbol``: the realm's currency, or one of the other tokens it holds. */
-	function fmtIn(raw: number, symbol: string): string {
+	function fmtIn(raw: Amount, symbol: string): string {
 		const places = symbol === currency ? decimals : tokenDecimals[symbol];
 		// A token the realm does not list has no known decimals: its amount is said to be in the smallest unit.
-		return places === undefined ? t('money_base_units', { amount: raw, symbol }) : formatMoney(raw, places, symbol);
+		return places === undefined
+			? t('money_base_units', { amount: units(raw).toString(), symbol })
+			: formatMoney(raw, places, symbol);
 	}
 
 	function isoDate(ts: number): string {
@@ -189,7 +192,10 @@
 		entries = can('treasury.view') ? await ledgerEntries(view.currency) : [];
 		budgetRows = view.funds.flatMap((f: any) => f.budgets.map((b: any) => ({ ...b, fund: f.id })));
 		await loadAlongside(info, directory, config.sweep ?? []);
-		const periods = [...view.periods].sort((a: any, b: any) => a.starts_at - b.starts_at);
+		// Seconds, or from GGG 0.3.1 on a day (YYYY-MM-DD): the order of days is the same in every zone.
+		const periods = [...view.periods].sort(
+			(a: any, b: any) => (startOf(a.starts_at, UTC) ?? 0) - (startOf(b.starts_at, UTC) ?? 0),
+		);
 		overview = {
 			currency: view.currency,
 			decimals: view.decimals,
@@ -280,8 +286,8 @@
 		shownLine = line;
 	}
 
-	function sum(values: Record<string, number>): number {
-		return Object.values(values).reduce((s, v) => s + v, 0);
+	function sum(values: Record<string, bigint>): bigint {
+		return Object.values(values).reduce((s, v) => s + v, 0n);
 	}
 
 	/** Revenue booked on the source fund in ``period``, and what payments into it allocated to other funds. */
@@ -291,13 +297,15 @@
 		const payments = new Set(
 			booked.filter((e) => e.kind === 'revenue' && e.fund === source).map((e) => e.transaction),
 		);
-		const revenue_by_category: Record<string, number> = {};
-		const allocations_by_fund: Record<string, number> = {};
+		// Money is a number, or a string of digits from GGG 0.3.1 on: summed exactly, as BigInt.
+		const revenue_by_category: Record<string, bigint> = {};
+		const allocations_by_fund: Record<string, bigint> = {};
 		for (const e of booked) {
+			const debit = units(e.debit);
 			if (e.kind === 'revenue' && e.fund === source) {
-				revenue_by_category[e.category] = (revenue_by_category[e.category] ?? 0) + e.credit - e.debit;
-			} else if (e.kind === 'asset' && e.fund !== source && e.debit && payments.has(e.transaction)) {
-				allocations_by_fund[e.fund] = (allocations_by_fund[e.fund] ?? 0) + e.debit;
+				revenue_by_category[e.category] = (revenue_by_category[e.category] ?? 0n) + units(e.credit) - debit;
+			} else if (e.kind === 'asset' && e.fund !== source && debit !== 0n && payments.has(e.transaction)) {
+				allocations_by_fund[e.fund] = (allocations_by_fund[e.fund] ?? 0n) + debit;
 			}
 		}
 		const pool = sum(revenue_by_category);
@@ -305,34 +313,35 @@
 		return { pool, allocated, unallocated: pool - allocated, revenue_by_category, allocations_by_fund, booked };
 	}
 
-	/** Sankey read model: revenue mix → pool → funds → spending. */
+	/** Sankey read model: revenue mix → pool → funds → spending. The widths are Numbers (a ratio needs no more); the
+	 *  sums behind them are exact. */
 	function periodFlows(s: ReturnType<typeof periodStatus>) {
 		const nodes: any[] = [];
 		const links: any[] = [];
 		for (const [category, amount] of Object.entries(s.revenue_by_category).sort()) {
-			if (amount <= 0) continue;
-			nodes.push({ id: `rev:${category}`, label: category.replace(/_/g, ' '), column: 0, value: amount });
-			links.push({ source: `rev:${category}`, target: 'pool', value: amount });
+			if (amount <= 0n) continue;
+			nodes.push({ id: `rev:${category}`, label: category.replace(/_/g, ' '), column: 0, value: Number(amount) });
+			links.push({ source: `rev:${category}`, target: 'pool', value: Number(amount) });
 		}
-		nodes.push({ id: 'pool', label: `${overview.source_fund} pool`, column: 1, value: s.pool });
+		nodes.push({ id: 'pool', label: `${overview.source_fund} pool`, column: 1, value: Number(s.pool) });
 		for (const [code, amount] of Object.entries(s.allocations_by_fund).sort()) {
 			const label = overview.funds.find((f: any) => f.code === code)?.name || code;
-			nodes.push({ id: `fund:${code}`, label, column: 2, value: amount });
-			links.push({ source: 'pool', target: `fund:${code}`, value: amount });
+			nodes.push({ id: `fund:${code}`, label, column: 2, value: Number(amount) });
+			links.push({ source: 'pool', target: `fund:${code}`, value: Number(amount) });
 		}
-		if (s.unallocated > 0) {
-			nodes.push({ id: 'reserve', label: 'Unallocated reserve', column: 2, value: s.unallocated });
-			links.push({ source: 'pool', target: 'reserve', value: s.unallocated });
+		if (s.unallocated > 0n) {
+			nodes.push({ id: 'reserve', label: 'Unallocated reserve', column: 2, value: Number(s.unallocated) });
+			links.push({ source: 'pool', target: 'reserve', value: Number(s.unallocated) });
 		}
-		const spent: Record<string, number> = {};
+		const spent: Record<string, bigint> = {};
 		for (const e of s.booked) {
-			const net = e.debit - e.credit;
-			if (e.kind !== 'expense' || !(e.fund in s.allocations_by_fund) || net <= 0) continue;
-			spent[`exp:${e.category}`] = (spent[`exp:${e.category}`] ?? 0) + net;
-			links.push({ source: `fund:${e.fund}`, target: `exp:${e.category}`, value: net });
+			const net = units(e.debit) - units(e.credit);
+			if (e.kind !== 'expense' || !(e.fund in s.allocations_by_fund) || net <= 0n) continue;
+			spent[`exp:${e.category}`] = (spent[`exp:${e.category}`] ?? 0n) + net;
+			links.push({ source: `fund:${e.fund}`, target: `exp:${e.category}`, value: Number(net) });
 		}
 		for (const [key, total] of Object.entries(spent).sort()) {
-			nodes.push({ id: key, label: key.slice(4).replace(/_/g, ' '), column: 3, value: total });
+			nodes.push({ id: key, label: key.slice(4).replace(/_/g, ' '), column: 3, value: Number(total) });
 		}
 		return { nodes, links };
 	}
@@ -344,7 +353,7 @@
 		budgets = {
 			budgets: budgetRows
 				.filter((b) => b.period === selectedPeriod)
-				.map((b) => ({ ...b, variance: b.actual - b.planned }))
+				.map((b) => ({ ...b, variance: units(b.actual) - units(b.planned) }))
 				.sort((a, b) => a.fund.localeCompare(b.fund)),
 		};
 		stageLines = budgetRows.filter((b) => b.period === selectedPeriod);
@@ -356,17 +365,22 @@
 		const now = Date.now() / 1000;
 		timeline = {
 			now_ts: now,
-			epochs: overview.periods.map((p: any) => ({
-				id: p.id,
-				start_date: isoDate(p.starts_at),
-				end_date: isoDate(p.ends_at - 1),
-				start_ts: p.starts_at,
-				end_ts: p.ends_at,
-				status: p.status === 'open' && p.starts_at > now ? 'future' : p.status,
-				stored: true,
-				is_current: p.starts_at <= now && now < p.ends_at,
-				...periodStatus(p.id),
-			})),
+			epochs: overview.periods.map((p: any) => {
+				// Seconds, the end the first second after the period; or from GGG 0.3.1 on its first and last days.
+				const start = startOf(p.starts_at, zone) ?? 0;
+				const end = endOf(p.ends_at, zone) ?? start;
+				return {
+					id: p.id,
+					start_date: isDayText(p.starts_at) ? p.starts_at : isoDate(start),
+					end_date: isDayText(p.ends_at) ? p.ends_at : isoDate(end - 1),
+					start_ts: start,
+					end_ts: end,
+					status: p.status === 'open' && start > now ? 'future' : p.status,
+					stored: true,
+					is_current: start <= now && now < end,
+					...periodStatus(p.id),
+				};
+			}),
 		};
 	}
 

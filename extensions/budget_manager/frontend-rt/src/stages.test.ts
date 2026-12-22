@@ -19,12 +19,12 @@ const line = (over: Partial<BudgetLine> = {}): BudgetLine => ({
 
 describe('the stages of a line', () => {
 	it('leave what is available after reserved, committed and charged money', () => {
-		assert.equal(stagesOf([line()]).available, 49_500);
+		assert.equal(stagesOf([line()]).available, 49_500n);
 	});
 
 	it('add up over lines, funds and the budget', () => {
 		const total = stagesOf([line(), line({ id: 'B-2', planned: 10_000, reserved: 0, committed: 0, actual: 2_000 })]);
-		assert.deepEqual(total, { planned: 310_000, reserved: 40_000, committed: 90_000, actual: 122_500, available: 57_500 });
+		assert.deepEqual(total, { planned: 310_000n, reserved: 40_000n, committed: 90_000n, actual: 122_500n, available: 57_500n });
 	});
 
 	it('are held by the expense lines in force and by no other', () => {
@@ -61,9 +61,9 @@ describe('byFund', () => {
 		]);
 		assert.deepEqual(funds.map((f) => f.fund), ['ROADS', 'WELFARE']);
 		assert.deepEqual(funds[0].lines.map((l) => l.id), ['B-1', 'B-2']); // capital, upkeep
-		assert.equal(funds[0].lines[0].available, 49_500);
-		assert.deepEqual(funds[0].totals, { planned: 350_000, reserved: 40_000, committed: 90_000, actual: 130_500, available: 89_500 });
-		assert.equal(funds[1].totals.available, 1_000);
+		assert.equal(funds[0].lines[0].available, 49_500n);
+		assert.deepEqual(funds[0].totals, { planned: 350_000n, reserved: 40_000n, committed: 90_000n, actual: 130_500n, available: 89_500n });
+		assert.equal(funds[1].totals.available, 1_000n);
 	});
 
 	it('is empty when no line holds stages', () => {
@@ -97,5 +97,23 @@ describe('the bar of a line', () => {
 		const total = bar(stagesOf([line({ planned: 100_000 })])).reduce((sum, part) => sum + part.percent, 0);
 		assert.ok(Math.abs(total - 100) < 1e-9);
 		assert.equal(bar(stagesOf([line({ planned: 100_000 })])).find((p) => p.stage === 'available')?.percent, 0);
+	});
+});
+
+describe('the stages of a line a realm on GGG 0.3.1 replies, its money as digits', () => {
+	it('add up exactly, above 2^53 too, where numbers would lose the last digits', () => {
+		const big = line({ planned: '125091234567890123', reserved: '1', committed: '2', actual: '9007199254740993' });
+		const total = stagesOf([big, line({ id: 'B-2' })]);
+		assert.equal(total.planned, 125_091_234_567_890_123n + 300_000n);
+		assert.equal(total.actual, 9_007_199_254_740_993n + 120_500n);
+		assert.equal(total.available, 125_091_234_567_890_123n - 3n - 9_007_199_254_740_993n + 49_500n);
+		const parts = bar(total);
+		assert.ok(Math.abs(parts.reduce((sum, part) => sum + part.percent, 0) - 100) < 1e-9);
+	});
+
+	it('read "0" as nothing, not as text that adds up', () => {
+		assert.deepEqual(stagesOf([line({ planned: '100', reserved: '0', committed: '0', actual: '0' })]), {
+			planned: 100n, reserved: 0n, committed: 0n, actual: 0n, available: 100n,
+		});
 	});
 });

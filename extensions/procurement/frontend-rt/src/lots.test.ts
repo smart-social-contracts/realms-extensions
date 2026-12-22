@@ -52,6 +52,10 @@ describe('the lots a form creates', () => {
 	});
 
 	it('is no lots when the rows are empty', () => {
+		// An estimate above 2^53 goes as its digits, never as a rounded number.
+		assert.deepEqual(lotsOf([{ id: '9', title: 'Port', budget: '90071992547409.93' }], 2), {
+			lots: [{ id: '9', title: 'Port', estimated_value: '9007199254740993' }],
+		});
 		assert.deepEqual(lotsOf([], 2), { lots: [] });
 		assert.deepEqual(lotsOf([{ id: ' ', title: '', budget: '' }], 2), { lots: [] });
 	});

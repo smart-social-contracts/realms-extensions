@@ -6,7 +6,7 @@
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
 	import { applied, governorOf, voteGate } from '../../../_shared/frontend/governed';
-	import { PERCENT, formatPercent, formatUnits, toBaseUnits, toRatio } from '../../../_shared/frontend/units';
+	import { PERCENT, formatPercent, formatUnits, moneyArg, toBaseUnits, toRatio } from '../../../_shared/frontend/units';
 	import { toEntry, toTax, type Tax } from './entries';
 
 	let { ctx }: { ctx: any } = $props();
@@ -83,9 +83,11 @@
 		return currency ? `${human(n)} ${currency}` : human(n);
 	}
 
-	/** An amount the admin typed, in tokens, as base units; NaN when it is not an amount of this token. */
-	function toUnits(n: number | null | undefined): number {
-		return toBaseUnits(String(n ?? 0), decimals) ?? NaN;
+	/** An amount the admin typed, in tokens, as base units; NaN when it is not an amount of this token. A number, as the
+	 *  realm's tax policy takes it (taxes.py whole()), or the digits above 2^53, which it refuses rather than rounds. */
+	function toUnits(n: number | null | undefined): number | string {
+		const digits = toBaseUnits(String(n ?? 0), decimals);
+		return digits === null ? NaN : moneyArg(digits);
 	}
 
 	/** A rate the admin typed, in percent, as a ratio; NaN when it is not a percentage with at most six decimals. */
@@ -94,7 +96,7 @@
 	}
 
 	/** Base units as the number an input shows, in tokens. */
-	function toTokens(n: number | null | undefined): number | null {
+	function toTokens(n: number | string | null | undefined): number | null {
 		return n == null ? null : Number(formatUnits(n, decimals));
 	}
 
@@ -416,7 +418,7 @@
 			const res = await ctx.run('tax_declare', {
 				base: declareTax || declaredTaxes[0]?.code,
 				period: declarePeriod.trim(),
-				amount,
+				amount: moneyArg(amount),
 				...(declareOrganization.trim() ? { organization: declareOrganization.trim() } : {}),
 			});
 			if (!res.ok) {

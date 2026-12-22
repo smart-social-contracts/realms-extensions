@@ -1,6 +1,6 @@
 /** The lots of a tender (ggg I-PRC-5): a tender with lots is awarded one lot at a time, each with a contract of its own. */
 
-import { toBaseUnits } from '../../../_shared/frontend/units.ts';
+import { moneyArg, toBaseUnits } from '../../../_shared/frontend/units.ts';
 
 export interface Lot {
 	id: string;
@@ -45,11 +45,11 @@ export interface LotInput {
 
 export type LotsProblem = 'incomplete' | 'budget';
 
-export type Lots = { lots: { id: string; title: string; estimated_value?: number }[]; problem?: undefined } | { lots?: undefined; problem: LotsProblem };
+export type Lots = { lots: { id: string; title: string; estimated_value?: number | string }[]; problem?: undefined } | { lots?: undefined; problem: LotsProblem };
 
 /** The `lots` of `tender_create` for the rows of a form; a row left entirely empty is no lot. The realm checks the rest. */
 export function lotsOf(rows: LotInput[], decimals: number): Lots {
-	const lots: { id: string; title: string; estimated_value?: number }[] = [];
+	const lots: { id: string; title: string; estimated_value?: number | string }[] = [];
 	for (const row of rows) {
 		const id = row.id.trim();
 		const title = row.title.trim();
@@ -62,7 +62,7 @@ export function lotsOf(rows: LotInput[], decimals: number): Lots {
 		}
 		const estimated = toBaseUnits(budget, decimals);
 		if (estimated === null) return { problem: 'budget' };
-		lots.push({ id, title, estimated_value: estimated });
+		lots.push({ id, title, estimated_value: moneyArg(estimated) });
 	}
 	return { lots };
 }

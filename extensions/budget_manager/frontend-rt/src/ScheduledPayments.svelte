@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Day from './Day.svelte';
-	import { dayInZone } from './days.ts';
+	import { dayOf } from '../../../_shared/frontend/realm-day.ts';
+	import type { Amount } from '../../../_shared/frontend/units.ts';
 	import { isOverdue, listed, owed, partyName, type Filter, type Payment } from './payments.ts';
 	import type { BudgetLine } from './stages.ts';
 	import { t } from './lib/i18n';
@@ -22,7 +23,7 @@
 		lines: Record<string, BudgetLine>;
 		zone: string;
 		now: number;
-		fmtIn: (raw: number, symbol: string) => string;
+		fmtIn: (raw: Amount, symbol: string) => string;
 		narrow: boolean;
 		onshowline: (line: BudgetLine) => void;
 	} = $props();
@@ -61,8 +62,8 @@
 {#snippet stateCell(payment: Payment)}
 	{#if payment.status === 'cancelled'}
 		<span class="text-gray-500">{t('payment_cancelled')}</span>
-	{:else if isOverdue(payment, now)}
-		<span class="font-medium text-red-700">{t('payment_overdue', { date: dayInZone(payment.due_at ?? now, zone) })}</span>
+	{:else if isOverdue(payment, now, zone)}
+		<span class="font-medium text-red-700">{t('payment_overdue', { date: dayOf(payment.due_at ?? now, zone) })}</span>
 	{:else}
 		<span class="text-gray-600">{t('payment_scheduled')}</span>
 	{/if}
@@ -117,10 +118,10 @@
 	{:else if narrow}
 		<div class="divide-y divide-gray-200">
 			{#each rows as payment (payment.id)}
-				<article class="py-3 {isOverdue(payment, now) ? 'bg-red-50' : ''}" data-payment={payment.id}>
+				<article class="py-3 {isOverdue(payment, now, zone) ? 'bg-red-50' : ''}" data-payment={payment.id}>
 					<div class="flex items-start justify-between gap-2">
 						<div class="min-w-0 text-sm text-gray-900">
-							<Day epoch={payment.due_at} {zone} />
+							<Day value={payment.due_at} {zone} />
 							<div class="text-xs text-gray-500">{partyName(payment.sender)} → {partyName(payment.to)}</div>
 						</div>
 						<div class="shrink-0 text-sm font-medium text-gray-900 {payment.status === 'cancelled' ? 'line-through text-gray-500' : ''}">
@@ -146,8 +147,8 @@
 			</thead>
 			<tbody class="divide-y divide-gray-100">
 				{#each rows as payment (payment.id)}
-					<tr class={isOverdue(payment, now) ? 'bg-red-50' : ''} data-payment={payment.id}>
-						<td class="py-2 pr-3 text-gray-900"><Day epoch={payment.due_at} {zone} /></td>
+					<tr class={isOverdue(payment, now, zone) ? 'bg-red-50' : ''} data-payment={payment.id}>
+						<td class="py-2 pr-3 text-gray-900"><Day value={payment.due_at} {zone} /></td>
 						<td class="py-2 pr-3 text-gray-600">{partyName(payment.sender)}</td>
 						<td class="py-2 pr-3 text-gray-600">{partyName(payment.to)}</td>
 						<td class="py-2 pr-3 text-right tabular-nums font-medium {payment.status === 'cancelled' ? 'line-through text-gray-500' : 'text-gray-900'}">

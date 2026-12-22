@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
-	import { toBaseUnits } from '../../../_shared/frontend/units';
+	import { formatAmount as exactAmount, moneyArg, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -92,13 +92,13 @@
 
 	let tokenSymbols = $derived(Object.keys(ledgerCanisters));
 	let fundIds = $derived(Object.keys(fundBalances));
-	// The treasury's books: each token's balance summed over every fund.
+	// The treasury's books: each token's balance summed over every fund, exactly (a realm on GGG 0.3.1 replies digits).
 	let tokenBalances = $derived.by(() => {
-		const totals: Record<string, number> = {};
-		for (const symbol of tokenSymbols) totals[symbol] = 0;
+		const totals: Record<string, bigint> = {};
+		for (const symbol of tokenSymbols) totals[symbol] = 0n;
 		for (const held of Object.values(fundBalances)) {
 			for (const [symbol, amount] of Object.entries(held ?? {})) {
-				if (symbol in totals) totals[symbol] += num(amount);
+				if (symbol in totals) totals[symbol] += units(amount as Amount);
 			}
 		}
 		return totals;
@@ -108,9 +108,9 @@
 
 	let selectedTokenInfo = $derived(transferToken ? ledgerCanisters[transferToken] : undefined);
 	let availableBalance = $derived(
-		transferToken && transferFund ? num(fundBalances[transferFund]?.[transferToken]) : 0,
+		transferToken && transferFund ? units(fundBalances[transferFund]?.[transferToken] as Amount) : 0n,
 	);
-	let transferFee = $derived(selectedTokenInfo?.fee ?? 0);
+	let transferFee = $derived(units(selectedTokenInfo?.fee ?? 0));
 	let parsedTransferAmount = $derived(
 		toBaseUnits(transferAmountHuman, selectedTokenInfo?.decimals ?? 8),
 	);
@@ -122,7 +122,7 @@
 	let canSubmitTransfer = $derived(
 		recipientValid &&
 			parsedTransferAmount != null &&
-			parsedTransferAmount > 0 &&
+			units(parsedTransferAmount) > 0n &&
 			!!selectedTokenInfo &&
 			transferFund !== '' &&
 			!sending,
@@ -133,22 +133,27 @@
 		return Number.isFinite(n) ? n : 0;
 	}
 
-	function formatAmount(raw: number, decimals: number): string {
-		return (raw / Math.pow(10, decimals)).toLocaleString(undefined, {
+	function formatAmount(raw: Amount, decimals: number): string {
+		const exact = units(raw);
+		// Above 2^53 a Number would round the last digits: those are shown by the exact formatter.
+		if (exact > BigInt(Number.MAX_SAFE_INTEGER) || exact < -BigInt(Number.MAX_SAFE_INTEGER)) {
+			return exactAmount(exact, decimals, Math.min(decimals, 8));
+		}
+		return (Number(exact) / Math.pow(10, decimals)).toLocaleString(undefined, {
 			minimumFractionDigits: 2,
 			maximumFractionDigits: Math.min(decimals, 8),
 		});
 	}
 
-	function formatWithSymbol(raw: number, decimals: number, symbol: string): string {
+	function formatWithSymbol(raw: Amount, decimals: number, symbol: string): string {
 		return `${formatAmount(raw, decimals)} ${symbol}`;
 	}
 
-	function rawUnitsLabel(raw: number): string {
-		return `${raw.toLocaleString()} base units`;
+	function rawUnitsLabel(raw: Amount): string {
+		return `${units(raw).toLocaleString()} base units`;
 	}
 
-	function baseUnitsToHumanInput(raw: number, decimals: number): string {
+	function baseUnitsToHumanInput(raw: Amount, decimals: number): string {
 		const s = String(raw).padStart(decimals + 1, '0');
 		if (decimals === 0) return s;
 		const whole = s.slice(0, -decimals) || '0';
@@ -284,7 +289,8 @@
 
 	function fillMaxAmount() {
 		if (!selectedTokenInfo) return;
-		const max = Math.max(0, availableBalance - transferFee);
+		const left = availableBalance - transferFee;
+		const max = left > 0n ? left : 0n;
 		transferAmountHuman = baseUnitsToHumanInput(max, selectedTokenInfo.decimals);
 	}
 
@@ -507,7 +513,7 @@
 			const reply = await call('run', 'transfer_create', {
 				fund: transferFund,
 				to: recipientTrimmed,
-				amount: parsedTransferAmount,
+				amount: moneyArg(parsedTransferAmount),
 				symbol,
 			});
 			if (!reply.ok) {
@@ -714,7 +720,7 @@
 			<div class={cn('space-y-3')}>
 				{#each tokenSymbols as token (token)}
 					{@const info = ledgerCanisters[token]}
-					{@const bal = tokenBalances[token] || 0}
+					{@const bal = tokenBalances[token] ?? 0n}
 					<div
 						class={cn(
 							'flex items-center justify-between gap-4 py-3 sm:bg-white/60 sm:dark:bg-gray-800/40 sm:rounded-lg sm:p-4',
@@ -1333,7 +1339,7 @@
 								· Network fee {formatWithSymbol(transferFee, selectedTokenInfo.decimals, selectedTokenInfo.symbol)}
 							</p>
 						{/if}
-						{#if parsedTransferAmount != null && parsedTransferAmount > 0}
+						{#if parsedTransferAmount != null && units(parsedTransferAmount) > 0n}
 							<p class={cn('text-xs text-gray-400 dark:text-gray-500 mt-0.5')}>
 								= {rawUnitsLabel(parsedTransferAmount)}
 							</p>
@@ -1487,9 +1493,9 @@
 											{@const info = tokenInfo(symbol)}
 											<div
 												class={cn('text-sm font-semibold text-gray-800 dark:text-gray-200 tabular-nums')}
-												title={rawUnitsLabel(num(amount))}
+												title={rawUnitsLabel(amount as Amount)}
 											>
-												{formatWithSymbol(num(amount), info.decimals, info.symbol)}
+												{formatWithSymbol(amount as Amount, info.decimals, info.symbol)}
 											</div>
 										{:else}
 											<div class={cn('text-sm text-gray-400 dark:text-gray-500')}>Empty</div>

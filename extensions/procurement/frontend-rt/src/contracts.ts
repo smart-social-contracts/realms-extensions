@@ -1,19 +1,22 @@
 /** What the contract pages read from the realm (ggg I-GOV-16, I-PRC-5, I-PRC-6) and the arithmetic they do on it. */
 
-import { formatInZone, resolveLocalTime } from '../../../_shared/frontend/realm-time.ts';
-import { toBaseUnits } from '../../../_shared/frontend/units.ts';
+import { dayOf, dayStart as realmDayStart, isDayText, type RealmDay } from '../../../_shared/frontend/realm-day.ts';
+import { formatAmount, moneyArg, sumUnits, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units.ts';
+
+// A realm before GGG 0.3.1 replies money as numbers and the days of a term as seconds; from 0.3.1 on, money as digits
+// and days as YYYY-MM-DD in its zone. Both are read here; money is compared and summed exactly, as BigInt.
 
 export interface PeriodAmount {
 	period: string;
-	amount: number;
+	amount: Amount;
 }
 
 /** The terms of a contract that an amendment may change. */
 export interface Terms {
-	value: number;
+	value: Amount;
 	split: PeriodAmount[];
-	starts_at: number;
-	ends_at: number;
+	starts_at: RealmDay;
+	ends_at: RealmDay;
 }
 
 export type TermName = keyof Terms;
@@ -35,11 +38,11 @@ export interface Contract {
 	procedure: string;
 	tender: string;
 	lot: string;
-	value: number;
+	value: Amount;
 	symbol: string;
 	status: string;
-	starts_at: number;
-	ends_at: number;
+	starts_at: RealmDay;
+	ends_at: RealmDay;
 	split: PeriodAmount[];
 	framework: Framework | null;
 }
@@ -57,7 +60,7 @@ export interface Amendment {
 /** What `contract_get` says besides the contract and its amendments: what an amendment of it is held to. */
 export interface AmendmentRule {
 	/** The least the value may be amended to. */
-	paid: number;
+	paid: Amount;
 	governed_by: string;
 	needs_vote: boolean;
 	budgets: BudgetLine[];
@@ -131,25 +134,22 @@ export function suppliers(contract: Contract): string[] {
 
 // ---- money and time --------------------------------------------------------------------------------------------------
 
-/** An amount as the realm shows money (as the budget page does): in the currency's decimals, with its symbol. */
-export function money(amount: number, symbol: string, decimals: number, locale?: string): string {
-	const shown = (amount / 10 ** decimals).toLocaleString(locale, { maximumFractionDigits: decimals });
+/** An amount as the realm shows money (as the budget page does): in the currency's decimals, with its symbol. Every
+ *  digit is kept, above 2^53 too. */
+export function money(amount: Amount, symbol: string, decimals: number, locale?: string): string {
+	const shown = formatAmount(amount, decimals, decimals, locale);
 	return symbol ? `${shown} ${symbol}` : shown;
 }
 
-/** `YYYY-MM-DD` of a time in the realm's zone; the empty text for a contract that has no such date. */
-export function dayIn(epoch: number, zone: string): string {
-	return epoch ? formatInZone(epoch, zone).slice(0, 10) : '';
+/** `YYYY-MM-DD` of a day of a term: as the realm writes it from GGG 0.3.1 on, or the day its seconds fall on in the
+ *  realm's zone; the empty text for a contract that has no such date. */
+export function dayIn(value: RealmDay, zone: string): string {
+	return dayOf(value, zone);
 }
 
 /** The first instant of a day (`YYYY-MM-DD`) in the realm's zone; a day whose midnight the clocks skip starts an hour later. */
 export function dayStart(day: string, zone: string): number | null {
-	for (const hour of ['00', '01']) {
-		const at = resolveLocalTime(`${day}T${hour}:00`, zone);
-		if (at.kind === 'ok') return at.epoch;
-		if (at.kind === 'twice') return at.first;
-	}
-	return null;
+	return realmDayStart(day, zone);
 }
 
 // ---- amendments ------------------------------------------------------------------------------------------------------
@@ -162,9 +162,16 @@ export interface TermChange {
 
 const TERMS: TermName[] = ['value', 'split', 'starts_at', 'ends_at'];
 
+/** A term as it compares: money as its exact digits, whether the realm wrote a number or a string. */
+function compared(term: TermName, value: Terms[TermName]): string {
+	if (term === 'value') return units(value as Amount).toString();
+	if (term === 'split') return JSON.stringify(((value as PeriodAmount[]) ?? []).map((p) => [p.period, units(p.amount).toString()]));
+	return JSON.stringify(value ?? null);
+}
+
 /** The terms an amendment changed, in the order a contract lists them. */
 export function termChanges(before: Terms, after: Terms): TermChange[] {
-	return TERMS.filter((term) => JSON.stringify(before[term]) !== JSON.stringify(after[term])).map((term) => ({
+	return TERMS.filter((term) => compared(term, before[term]) !== compared(term, after[term])).map((term) => ({
 		term,
 		before: before[term],
 		after: after[term],
@@ -181,8 +188,9 @@ export function splitText(split: PeriodAmount[], symbol: string, decimals: numbe
 	return split.map((p) => `${p.period} ${money(p.amount, symbol, decimals, locale)}`).join(' · ');
 }
 
-export function splitTotal(split: PeriodAmount[]): number {
-	return split.reduce((sum, p) => sum + p.amount, 0);
+/** What the periods of a split add up to, exactly. */
+export function splitTotal(split: PeriodAmount[]): bigint {
+	return sumUnits(split.map((p) => p.amount));
 }
 
 /** What a person typed into the amendment form: money as text, days as `YYYY-MM-DD` or nothing. */
@@ -201,23 +209,30 @@ export type Amending = { args: Record<string, unknown>; problem?: undefined } | 
 /**
  * The arguments of `contract_amend` for a form: only the terms it changes, since a term left out keeps the contract's.
  * The realm checks the rest (the paid floor, the split adding up to the value, a contract that has ended).
+ *
+ * Money goes as a number while JSON holds it exactly, as every realm takes it, and as digits above 2^53 (`moneyArg`).
+ * A day goes as the realm wrote the contract's: `YYYY-MM-DD` to a realm that replies days (GGG 0.3.1), which keeps an
+ * end as the last day it covers; else the first second of that day, as before. No end is 0 to both.
  */
 export function amendment(current: Terms, input: AmendmentInput, decimals: number, zone: string): Amending {
 	const args: Record<string, unknown> = {};
 
 	const value = toBaseUnits(input.value, decimals);
 	if (value === null) return { problem: 'bad_value' };
-	if (value !== current.value) args.value = value;
+	if (units(value) !== units(current.value)) args.value = moneyArg(value);
 
-	const split: PeriodAmount[] = [];
+	const split: { period: string; amount: string }[] = [];
 	for (const row of input.split) {
 		const amount = toBaseUnits(row.amount, decimals);
 		if (!row.period.trim()) return { problem: 'bad_split_period' };
 		if (amount === null) return { problem: 'bad_split_amount' };
 		split.push({ period: row.period.trim(), amount });
 	}
-	if (JSON.stringify(split) !== JSON.stringify(current.split)) args.split = split;
+	if (compared('split', split) !== compared('split', current.split ?? [])) {
+		args.split = split.map((p) => ({ period: p.period, amount: moneyArg(p.amount) }));
+	}
 
+	const writesDays = isDayText(current.starts_at) || isDayText(current.ends_at);
 	for (const [term, day] of [['starts_at', input.starts], ['ends_at', input.ends]] as const) {
 		if (day === dayIn(current[term], zone)) continue;
 		if (!day) {
@@ -227,7 +242,7 @@ export function amendment(current: Terms, input: AmendmentInput, decimals: numbe
 		}
 		const at = dayStart(day, zone);
 		if (at === null) return { problem: 'bad_day' };
-		args[term] = at;
+		args[term] = writesDays ? day : at;
 	}
 
 	return Object.keys(args).length ? { args } : { problem: 'nothing_changed' };
