@@ -1,1 +1,0 @@
-../../../_shared/testing/e2e/run-e2e-tests.sh

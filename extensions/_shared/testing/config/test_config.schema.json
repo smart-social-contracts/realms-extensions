@@ -52,11 +52,6 @@
           "description": "Whether to deploy test canisters",
           "default": false
         },
-        "dfx_json": {
-          "type": "string",
-          "description": "Path to dfx.json with test canister definitions",
-          "default": "tests/dfx.json"
-        },
         "deploy_script": {
           "type": "string",
           "description": "Path to custom deployment script for test canisters"

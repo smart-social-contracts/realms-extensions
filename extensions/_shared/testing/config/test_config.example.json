@@ -10,29 +10,11 @@
   },
   
   "test_canisters": {
-    "enabled": true,
-    "dfx_json": "tests/dfx.json",
-    "deploy_script": "tests/deploy_test_canisters.py",
-    "init_script": "tests/init_vault_canisters.py",
-    "canister_id_replacements": [
-      {
-        "canister_name": "ckbtc_ledger",
-        "placeholder": "PLACEHOLDER_LEDGER_ID"
-      },
-      {
-        "canister_name": "ckbtc_indexer",
-        "placeholder": "PLACEHOLDER_INDEXER_ID"
-      }
-    ]
+    "enabled": false
   },
   
   "backend_tests": {
-    "enabled": true,
-    "pre_setup": "tests/init_vault_canisters.py",
-    "test_files": [
-      "tests/test_vault.py",
-      "tests/test_vault_refresh.py"
-    ]
+    "enabled": false
   },
   
   "e2e_tests": {

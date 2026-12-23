@@ -1,59 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/**
- * Playwright configuration for Vault extension E2E tests
- * See https://playwright.dev/docs/test-configuration
- */
+// Runs against a local realm: `.github/actions/local-realm`, or `realms local start` and `realms local setup`.
+// No baseURL: the spec opens the realm inside a portal host page it serves itself.
 export default defineConfig({
   testDir: './specs',
-  
-  /* Maximum time one test can run for */
-  timeout: 30 * 1000,
-  
-  /* Run tests in files in parallel */
   fullyParallel: false,
-  
-  /* Fail the build on CI if you accidentally left test.only in the source code */
-  forbidOnly: !!process.env.CI,
-  
-  /* Retry flaky tests */
-  retries: 5,
-  
-  /* Stop after first test failure (fail fast) */
-  maxFailures: 1,
-  
-  /* Opt out of parallel tests on CI */
   workers: 1,
-  
-  /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: [
-    ['html', { open: 'never' }],
-    ['list']
-  ],
-  
-  /* Shared settings for all the projects below */
-  use: {
-    /* Base URL to use in actions like `await page.goto('/')` */
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:8000',
-    
-    /* Collect trace when retrying the failed test */
-    trace: 'on-first-retry',
-    
-    /* Screenshot on failure */
-    screenshot: 'only-on-failure',
-    
-    /* Video on failure */
-    video: 'on',
-    
-    /* Increase navigation timeout for slow page loads (especially first load) */
-    navigationTimeout: 60000,
-  },
-
-  /* Configure projects for major browsers */
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
+  forbidOnly: !!process.env.CI,
+  retries: 0,
+  timeout: 5 * 60 * 1000,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: { trace: 'on', screenshot: 'on', video: 'on', headless: true, viewport: { width: 1280, height: 900 } },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 900 } } }],
 });

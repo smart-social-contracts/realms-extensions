@@ -34,25 +34,18 @@ realm_backend canister
 ### As an Extension Developer (Testing)
 
 ```bash
-# Clone realms repo at specific version
-git clone https://github.com/smart-social-contracts/realms-gos.git
-cd realms
-git checkout v1.2.3  # or specific commit
+# The realms CLI, then a local realm (icp-cli and PocketIC, the released realm canisters)
+pip install realms-gos
+realms local start --yes
 
-# Install realms CLI in dev mode
-pip install -e cli/
-
-# Install your extension from local path
-realms extension install --source /path/to/realms-extension-vault/
-
-# Deploy locally for testing
-dfx start --clean --background
-realms realm deploy --network local
-
-# Run tests
-cd /path/to/realms-extension-vault/
-pytest tests/
+# This checkout's vault, with a minimal codex, then launch the realm
+(cd extensions/vault/frontend-rt && npm install && npm run build)
+(cd /tmp && realms new codex ci-codex)
+realms local publish extensions/vault /tmp/ci-codex --install
+realms local setup --codex ci_codex
 ```
+
+The UI test runs on such a realm: see [tests/e2e/README.md](tests/e2e/README.md).
 
 ### As a Realm Operator (Production)
 
@@ -116,19 +109,15 @@ result = yield get_vault_balance({})
 # }
 ```
 
-#### Using dfx command line:
+#### Using icp-cli:
 
 ```bash
-# Get vault canister ID
-VAULT_ID=$(dfx canister id realm_backend)
+# The realm backend's canister id (the vault holds the realm's treasury)
+VAULT_ID=h5vpp-qyaaa-aaaac-qai3a-cai
 
-# Query balance from ckBTC ledger
-dfx canister call mxzaz-hqaaa-aaaar-qaada-cai icrc1_balance_of \
-  "(record { owner = principal \"$VAULT_ID\"; subaccount = null })"
-
-# For staging network
-dfx canister --network staging call mxzaz-hqaaa-aaaar-qaada-cai icrc1_balance_of \
-  "(record { owner = principal \"h5vpp-qyaaa-aaaac-qai3a-cai\"; subaccount = null })"
+# Query its balance on the ckBTC ledger (mainnet, where staging realms live too)
+icp canister call mxzaz-hqaaa-aaaar-qaada-cai icrc1_balance_of \
+  "(record { owner = principal \"$VAULT_ID\"; subaccount = null })" --query -n ic
 ```
 
 ## Extension API
@@ -171,7 +160,7 @@ realms-extension-vault/
 │   ├── lib/extensions/vault/
 │   └── routes/(sidebar)/extensions/vault/
 ├── tests/
-│   └── test_vault.py
+│   └── e2e/            # UI test on a local realm (realms local start)
 ├── manifest.json
 ├── README.md
 └── CHANGELOG.md
@@ -179,15 +168,8 @@ realms-extension-vault/
 
 ### Running Tests
 
-> **Note:** Vault's backend test suite (`tests/test_*.py`) still targets the
-> retired Docker harness and is pending migration. The UI test pattern to follow is
-> `.github/workflows/voting-local-e2e.yml`, which runs against a realm started locally with
-> `realms local start`.
-
-```bash
-# Run E2E tests
-cd tests/e2e && ./run-e2e-tests.sh
-```
+The vault's test is a UI test on a realm started with `realms local start`, with a ckBTC-style ledger of its own:
+see [tests/e2e/README.md](tests/e2e/README.md). CI runs it in `.github/workflows/vault-local-e2e.yml`.
 
 ### Packaging for Distribution
 

@@ -10,7 +10,7 @@
 
 | Extension | Workflow File | Status | Path Filter |
 |-----------|--------------|---------|-------------|
-| vault | `vault-test.yml` | ✅ Full (tests exist) | `vault/**` |
+| vault | `vault-test.yml` | ⚙️ Linting only; UI tests in `vault-local-e2e.yml` | `vault/**` |
 | admin_dashboard | `admin_dashboard-test.yml` | ⚙️ Linting only | `admin_dashboard/**` |
 | member_dashboard | `member_dashboard-test.yml` | ⚙️ Linting only | `member_dashboard/**` |
 | erd_explorer | `erd_explorer-test.yml` | ⚙️ Linting only | `erd_explorer/**` |
@@ -60,7 +60,7 @@ Every push → 11 workflows run → ~11 minutes CI time
 
 ### After (with path filtering)
 ```
-Push to vault/ → Only vault-test.yml runs → ~1 minute CI time
+Push to vault/ → vault-test.yml (~1 minute) and vault-local-e2e.yml (the UI tests on a local realm) run
 Push to notifications/ → Only notifications-test.yml runs → ~1 minute CI time
 Push to 3 extensions → 3 workflows run in parallel → ~1 minute CI time
 ```
@@ -69,7 +69,7 @@ Push to 3 extensions → 3 workflows run in parallel → ~1 minute CI time
 
 | Change | Workflows Triggered | CI Time |
 |--------|-------------------|----------|
-| Edit `vault/backend/entry.py` | 1 (vault-test) | ~1 min |
+| Edit `vault/backend/entry.py` | 2 (vault-test, vault-local-e2e) | ~1 min, plus the UI tests |
 | Edit `README.md` | 0 | 0 min |
 | Edit 3 extension files | 3 (parallel) | ~1 min |
 | Edit all extensions | 11 (parallel) | ~2 min |

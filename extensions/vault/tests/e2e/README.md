@@ -1,103 +1,40 @@
-# Vault Extension E2E Tests
+# Vault UI test (local realm)
 
-End-to-end tests for the Vault extension using Playwright.
+`specs/vault.local.spec.ts` drives the vault on a realm started with `realms local start` (icp-cli and PocketIC, the
+released realm canisters). CI runs it in `.github/workflows/vault-local-e2e.yml`.
 
-## Prerequisites
+The realm's treasury gets a token on a ledger of its own: `local-ledger.ts` downloads DFINITY's ICRC-1 ledger (the
+code ckBTC runs, pinned by its sha256), creates it on the realm's local network and gives the realm's local identity
+its supply. Then:
 
-- Node.js (v18 or later)
-- A deployed Realms instance with the Vault extension
-- Test canisters deployed (ckBTC ledger and indexer)
+1. The local identity, the realm's founder, is billed an invoice and pays it on the ledger.
+2. An admin books the payment from the vault (Admin → Check invoice payments) and sees it in the balance and the
+   activity.
+3. The admin looks the invoice up and finds it paid.
+4. The admin sends part of it to a member.
 
-## Setup
+After each step the test checks the ledger's balances and the realm's books (`treasury_view`).
 
-1. Install dependencies:
+## Run it locally
+
+You need the realms CLI (`pip install realms-gos`), Node.js 20+, and Chromium for Playwright 1.52.
+
 ```bash
-npm install
-npx playwright install chromium
+# From the repository root: a realm, the vault from this checkout, a minimal codex, launched.
+realms local start --yes
+(cd extensions/vault/frontend-rt && npm install && npm run build)
+(cd /tmp && realms new codex ci-codex)
+realms local publish extensions/vault /tmp/ci-codex --install
+realms local setup --codex ci_codex
+
+# The test
+npm install --prefix extensions/_shared/testing/e2e
+npm install --prefix extensions/vault/tests/e2e
+cd extensions/vault/tests/e2e && npx playwright test
 ```
 
-## Running Tests
+The test runs once on a realm: it registers the token and pays the realm's first invoice. Start the next run with
+`realms local start --fresh --yes`.
 
-### Local Development
-
-Run all tests:
-```bash
-./run-e2e-tests.sh
-```
-
-Run specific test file:
-```bash
-./run-e2e-tests.sh specs/vault.spec.ts
-```
-
-Run in headed mode (see browser):
-```bash
-npm run test:headed
-```
-
-Run in UI mode (interactive):
-```bash
-npm run test:ui
-```
-
-Debug a specific test:
-```bash
-npm run test:debug -- specs/vault.spec.ts
-```
-
-### CI/CD
-
-The tests are designed to run in GitHub Actions. See the workflow file in `.github/workflows/` for the complete CI setup.
-
-## Test Structure
-
-```
-e2e/
-├── playwright.config.ts    # Playwright configuration
-├── package.json            # NPM dependencies
-├── run-e2e-tests.sh       # Test runner script
-├── specs/                  # Test specifications
-│   └── vault.spec.ts      # Vault extension tests
-└── fixtures/               # Test fixtures (if needed)
-```
-
-## Test Coverage
-
-The vault E2E tests cover:
-
-- ✅ Vault Manager page display and navigation
-- ✅ Vault principal and last refresh timestamp display
-- ✅ Transaction history table with pagination
-- ✅ Copyable principals and timestamps
-- ✅ Page navigation controls
-- ✅ Balance information display
-- ✅ Transfer form functionality
-- ✅ Admin tab information
-- ✅ Refresh functionality
-- ✅ Human-readable timestamp formatting
-
-## Environment Variables
-
-- `PLAYWRIGHT_BASE_URL` - Base URL for the tests (set automatically by run-e2e-tests.sh)
-- `CI` - Set to `true` in CI environment for different behavior (retries, etc.)
-
-## Troubleshooting
-
-### Tests fail with "Could not get realm_frontend canister ID"
-
-Make sure the realm is deployed:
-```bash
-cd ../../..
-realms realm deploy
-```
-
-### Browser not found
-
-Install Playwright browsers:
-```bash
-npx playwright install chromium
-```
-
-### Tests timeout
-
-Increase the timeout in `playwright.config.ts` or individual test files.
+`REALMS_HOME`, `REALMS_LOCAL_HOME` and `ICP_BIN` point the test at another realm folder or another `icp`, as they do
+`realms local`.

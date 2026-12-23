@@ -16,3 +16,6 @@ videos/
 
 # Logs
 *.log
+
+# The ledger wasm local-ledger.ts downloads
+.cache/
