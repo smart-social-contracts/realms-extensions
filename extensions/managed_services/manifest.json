@@ -1,6 +1,6 @@
 {
   "name": "managed_services",
-  "version": "0.3.0",
+  "version": "0.3.1-rc.3",
   "description": "See your realm's current software version, install updates when available, buy credits, and review spending on upgrades and top-ups.",
   "author": "Realms Team",
   "ggg_api_version": 1,
