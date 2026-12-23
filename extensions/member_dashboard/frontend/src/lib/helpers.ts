@@ -117,9 +117,9 @@ export function getPaymentCliCommand(info: Record<string, unknown> | null): stri
 	if (!info) return '';
 	if (info.amount_raw != null) {
 		const token = String(info.currency || 'token').toLowerCase();
-		return `dfx canister call ${token}_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}" }; amount = ${info.amount_raw} })' --network ic`;
+		return `icp canister call ${token}_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}" }; amount = ${info.amount_raw} })' -e ic`;
 	}
-	return `dfx canister call token_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}"; subaccount = opt blob "${info.subaccount}" }; amount = ${info.amount_raw || 0} })' --network ic`;
+	return `icp canister call token_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}"; subaccount = opt blob "${info.subaccount}" }; amount = ${info.amount_raw || 0} })' -e ic`;
 }
 
 export function entries(obj: unknown): [string, unknown][] {

@@ -944,7 +944,7 @@ def patch_manifest_data(args: dict):
                 "error": f"Access denied: {caller} is not a realm admin",
             }
 
-        # args may arrive as a raw JSON string (direct dfx call) or parsed dict
+        # args may arrive as a raw JSON string (a direct CLI call) or parsed dict
         if isinstance(args, str):
             try:
                 args = json.loads(args)
