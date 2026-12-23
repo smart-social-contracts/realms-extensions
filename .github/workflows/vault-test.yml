@@ -53,7 +53,7 @@ jobs:
           bash ../_shared/testing/scripts/run_tests.sh
         else
           echo "::warning::vault has no backend test harness (the Docker one was removed): this check ran no unit tests"
-          echo "ℹ️  UI tests run in the local-realm workflows (see voting-local-e2e.yml)"
+          echo "ℹ️  vault's UI tests run in vault-local-e2e.yml, on a local realm"
         fi
         
     - name: Upload test logs
