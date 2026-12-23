@@ -1,6 +1,6 @@
 {
   "name": "census",
-  "version": "1.2.0",
+  "version": "1.2.1-rc.2",
   "deprecated": true,
   "description": "No longer used — invite new members and view member counts in User Management instead.",
   "author": "Realms Team",

@@ -1,6 +1,6 @@
 {
   "name": "access_manager",
-  "version": "1.10.0",
+  "version": "1.10.1-rc.2",
   "operations": [
     "appoint",
     "appointment_end",

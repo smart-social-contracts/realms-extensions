@@ -1,6 +1,6 @@
 {
   "name": "migration_console",
-  "version": "0.3.8",
+  "version": "0.3.9-rc.2",
   "ggg_api_version": 1,
   "capabilities": [
     "console.overview",

@@ -1,6 +1,6 @@
 {
   "name": "metrics",
-  "version": "1.2.0",
+  "version": "1.2.1-rc.2",
   "description": "View your realm's finances — balance sheet, income and cash flow statements, budget tracking, charts, and downloadable accounting records.",
   "author": "Smart Social Contracts",
   "ggg_api_version": 1,
