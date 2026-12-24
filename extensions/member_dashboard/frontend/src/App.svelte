@@ -13,7 +13,6 @@
 		getGreeting,
 		getPaymentCliCommand,
 		getStatusColor,
-		mdToHtml,
 		clipboardCopy,
 		type ExtEnvelope,
 	} from './lib/helpers';
@@ -604,7 +603,7 @@
 														<div
 															class="mt-3 border-t border-gray-100 pt-3 text-sm leading-relaxed text-gray-700 dark:border-gray-700 dark:text-gray-300"
 														>
-															{@html mdToHtml(notif.message || notif.body || '')}
+															<p class="whitespace-pre-line">{notif.message || notif.body || ''}</p>
 														</div>
 													{/if}
 												</td>
