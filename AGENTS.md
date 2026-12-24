@@ -55,12 +55,22 @@ site's code gives that site the signed-in user's account.
 After testing locally, deploy with:
 
 ```bash
-# 1. Build the frontend
-cd extensions/<ext_id>/frontend-rt && npm run build && cd -
+# 1. Build the frontend, from its committed package-lock.json and with no install script
+cd extensions/<ext_id>/frontend-rt && npm ci --ignore-scripts && npm run build && cd -
 
 # 2. Publish the bundle to file_registry, then install it on the realm
 realms files publish --network test --extensions-only --extensions <ext_id>
 # then call install_extension_from_registry on the target realm backend
+```
+
+Each page's `frontend-rt/package-lock.json` is committed, and every build installs only what it lists
+(`npm ci --ignore-scripts`): a page without one, or with one that does not match its `package.json`, is not built.
+After changing a page's `package.json`, make its lockfile again from versions at least two weeks old, and commit
+both:
+
+```bash
+cd extensions/<ext_id>/frontend-rt
+npm install --package-lock-only --ignore-scripts --before="$(date -u -d '14 days ago' +%F)"
 ```
 
 See the root `AGENTS.md` ("Fast Remote Extension Deploy") for the install call and full
