@@ -224,6 +224,8 @@
 		{ value: 'title', label: 'Title A–Z' },
 	];
 	const LIST_FETCH_SIZE = 30;
+	/** The calls "Active first" makes to gather every open vote before the rest of the list (each one page of them). */
+	const OPEN_VOTE_CALLS = 20;
 	let error = $state('');
 	let view: View = $state(initialProposalId ? 'detail' : 'list');
 
@@ -655,17 +657,38 @@
 	// refreshed) belongs to a list that is gone: it is dropped, and a tag search for it stops making calls.
 	let listGeneration = 0;
 
-	async function fetchProposalsPage(from: number | null, generation: number) {
-		const args: Record<string, any> = { from: from ?? 1, count: LIST_FETCH_SIZE };
-		if (statusFilter) args.status = statusFilter;
+	/**
+	 * How the list is read for a sort. Most recent and Active first ask the realm for the newest proposals first
+	 * (`newest_first`, paging on downwards); a realm that does not know the argument ignores it and lists from the oldest
+	 * up, as the page always asked. Active first gathers every open vote first. The other sorts read from the oldest up.
+	 */
+	function listPlan(sort: string): 'active' | 'newest' | 'oldest' {
+		if (sort === 'active_first') return 'active';
+		return sort === 'newest' ? 'newest' : 'oldest';
+	}
+	let readPlan: 'active' | 'newest' | 'oldest' = 'newest';
+
+	function onSortChange() {
+		currentPage = 1;
+		if (listPlan(sortBy) !== readPlan) loadProposals();
+	}
+
+	/** One page of the list from ``from`` (null: the first), with ``status``; a short page with a `next` is not the end. */
+	async function fetchProposalsPage(from: number | null, generation: number, status = statusFilter) {
+		const newestFirst = readPlan !== 'oldest';
+		const args: Record<string, any> = newestFirst
+			? { newest_first: true, ...(from != null ? { from } : {}), count: LIST_FETCH_SIZE }
+			: { from: from ?? 1, count: LIST_FETCH_SIZE };
+		if (status) args.status = status;
 		// The realm keeps only the tagged rows of each page it reads, so a tag filter is a search over several pages.
 		const res = tagFilter.length
 			? await searchTagged(read, {
 					tags: tagFilter,
-					status: statusFilter,
-					from: args.from,
+					status,
+					from: newestFirst ? from : (from ?? 1),
 					want: LIST_FETCH_SIZE,
 					stale: () => generation !== listGeneration,
+					newestFirst,
 				})
 			: await read('proposal_list', args);
 		if (!res) return null;
@@ -705,10 +728,28 @@
 		}
 	}
 
+	/**
+	 * Every open vote, for Active first: asked of the realm by status, newest first, following `next` to its end (a page
+	 * the realm cut short at its read limit is not the end), at most ``OPEN_VOTE_CALLS`` calls.
+	 */
+	async function fetchOpenVotes(generation: number): Promise<any[]> {
+		const found: any[] = [];
+		let from: number | null = null;
+		for (let calls = 0; calls < OPEN_VOTE_CALLS; calls++) {
+			const page = await fetchProposalsPage(from, generation, 'voting');
+			if (!page || generation !== listGeneration) break;
+			found.push(...page.proposals);
+			if (page.next == null) break;
+			from = page.next;
+		}
+		return found;
+	}
+
 	async function loadProposals(opts: { reset?: boolean; background?: boolean } = {}) {
 		const reset = opts.reset !== false;
 		const background = opts.background === true;
 		const generation = ++listGeneration;
+		readPlan = listPlan(sortBy);
 		listLoadingMore = false;
 		if (reset && !background) {
 			listLoading = true;
@@ -717,10 +758,12 @@
 		error = '';
 		try {
 			if (!rootDepartment) await loadOrgOptions();
-			const page = await fetchProposalsPage(1, generation);
+			const open = readPlan === 'active' && !statusFilter ? await fetchOpenVotes(generation) : [];
+			if (generation !== listGeneration) return;
+			const page = await fetchProposalsPage(null, generation);
 			if (generation !== listGeneration) return;
 			listUnavailable = !page;
-			proposals = page?.proposals ?? [];
+			proposals = mergeProposals(open, page?.proposals ?? []);
 			currentPage = 1;
 			listHasMore = page?.hasMore ?? false;
 			listNext = page?.next ?? null;
@@ -2017,7 +2060,7 @@
 				</select>
 				<select
 					bind:value={sortBy}
-					onchange={() => { currentPage = 1; }}
+					onchange={onSortChange}
 					class="text-xs border-gray-300 py-1.5 pl-2.5 pr-8 text-gray-700 focus:border-indigo-500 focus:ring-indigo-500"
 					aria-label="Sort proposals"
 				>

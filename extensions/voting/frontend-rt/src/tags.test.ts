@@ -211,3 +211,41 @@ describe('searchTagged', () => {
 		assert.equal(found?.capped, true);
 	});
 });
+
+/** The same realm, asked `newest_first`: ``count`` rows from ``from`` (default the newest) down, `next` going down. */
+function realmNewestFirst(total: number, tagged: (n: number) => string[], seen: Record<string, any>[] = []): Read {
+	return async (name, args) => {
+		assert.equal(name, 'proposal_list');
+		seen.push(args);
+		const from = (args.from as number | undefined) ?? total;
+		const count = args.count as number;
+		const wanted = args.tags as string[];
+		const proposals = [];
+		let n = from;
+		for (; n > from - count && n >= 1; n--) {
+			if (tagged(n).some((tag) => wanted.includes(tag))) proposals.push({ id: `P-${n}`, tags: tagged(n) });
+		}
+		return { ok: true, proposals, next: n >= 1 ? n : null };
+	};
+}
+
+describe('searchTagged, newest first', () => {
+	it('starts at the newest proposal and goes on right below the last one it shows', async () => {
+		const seen: Record<string, any>[] = [];
+		const read = realmNewestFirst(100, () => ['all'], seen);
+		const first = await searchTagged(read, { tags: ['all'], from: null, want: 10, newestFirst: true });
+		assert.deepEqual(seen[0], { newest_first: true, count: SCAN_ROWS, tags: ['all'] });
+		assert.deepEqual(first?.proposals.map((p) => p.id), Array.from({ length: 10 }, (_, i) => `P-${100 - i}`));
+		assert.equal(first?.next, 90);
+		const second = await searchTagged(read, { tags: ['all'], from: first!.next!, want: 10, newestFirst: true });
+		assert.deepEqual(seen.at(-1), { newest_first: true, from: 90, count: SCAN_ROWS, tags: ['all'] });
+		assert.deepEqual(second?.proposals.map((p) => p.id), Array.from({ length: 10 }, (_, i) => `P-${90 - i}`));
+	});
+
+	it('on a realm that lists from the oldest up whatever it is asked, goes on right after the last one it shows', async () => {
+		const read: Read = async (name, args) => realm(100, () => ['all'])(name, { ...args, from: args.from ?? 1 });
+		const first = await searchTagged(read, { tags: ['all'], from: null, want: 10, newestFirst: true });
+		assert.deepEqual(first?.proposals.map((p) => p.id).slice(0, 2), ['P-1', 'P-2']);
+		assert.equal(first?.next, 11);
+	});
+});

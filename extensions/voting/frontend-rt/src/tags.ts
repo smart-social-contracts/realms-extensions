@@ -82,18 +82,33 @@ function rowNumber(row: any): number | null {
  * most ``MAX_SCANS`` of them for one screenful, then stops and says how far it got, rather than reading a year of
  * proposals behind a spinner. Null when the realm refuses the first call, or when ``stale`` says the search is not wanted any
  * more (the filter changed): it is asked before each call and after each reply, so an old search stops making calls.
+ *
+ * With ``newestFirst`` the realm is asked to list from the newest proposal down (``newest_first``; ``from`` null: from
+ * the newest). A realm that does not know the argument lists from the oldest up, so a screenful cut from what was found
+ * goes on next to its last row in the direction the rows came.
  */
 export async function searchTagged(
 	read: Read,
-	opts: { tags: string[]; status?: string; from: number; want: number; scan?: number; maxScans?: number; stale?: () => boolean },
+	opts: {
+		tags: string[];
+		status?: string;
+		from: number | null;
+		want: number;
+		scan?: number;
+		maxScans?: number;
+		stale?: () => boolean;
+		newestFirst?: boolean;
+	},
 ): Promise<TagSearch | null> {
 	const scan = opts.scan ?? SCAN_ROWS;
 	const maxScans = opts.maxScans ?? MAX_SCANS;
 	const found: any[] = [];
 	let from: number | null = opts.from;
 	let searched = 0;
-	for (let calls = 0; from != null && calls < maxScans && found.length < opts.want; calls++) {
-		const args: Record<string, unknown> = { from, count: scan, tags: opts.tags };
+	for (let calls = 0; (from != null || (opts.newestFirst && calls === 0)) && calls < maxScans && found.length < opts.want; calls++) {
+		const args: Record<string, unknown> = opts.newestFirst
+			? { newest_first: true, ...(from != null ? { from } : {}), count: scan, tags: opts.tags }
+			: { from, count: scan, tags: opts.tags };
 		if (opts.status) args.status = opts.status;
 		if (opts.stale?.()) return null;
 		const reply = await read('proposal_list', args);
@@ -113,8 +128,9 @@ export async function searchTagged(
 	// continue from, and the rest of the page is left out rather than read in full (500 `proposal_get` for one screen).
 	if (found.length > opts.want) {
 		const last = rowNumber(found[opts.want - 1]);
+		const down = (rowNumber(found[0]) ?? 0) > (rowNumber(found[found.length - 1]) ?? 0);
 		found.length = opts.want;
-		if (last != null) from = last + 1;
+		if (last != null) from = down ? (last > 1 ? last - 1 : null) : last + 1;
 	}
 	return { proposals: found, next: from, searched, capped: from != null && found.length < opts.want };
 }
