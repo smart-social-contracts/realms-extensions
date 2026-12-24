@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --experimental-strip-types --test ../../_shared/frontend/safe-markdown.test.ts && vitest run"
   },
   "dependencies": {},
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "jsdom": "27.0.1",
     "svelte": "^5.19.0",
     "typescript": "^5.4.0",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "vitest": "4.1.12"
   }
 }

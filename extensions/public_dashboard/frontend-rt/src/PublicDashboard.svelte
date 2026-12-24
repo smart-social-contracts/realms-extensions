@@ -9,6 +9,7 @@
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { fallbackAvatar } from './avatar';
+	import { zonePopup } from './popup';
 	import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status';
 
 	let { ctx }: { ctx: any } = $props();
@@ -219,7 +220,7 @@
 					}).addTo(map);
 					const name = zone.name || zone.h3_index || '';
 					const desc = zone.description || '';
-					marker.bindPopup(`<strong>${name}</strong>${desc ? '<br/>' + desc : ''}`);
+					marker.bindPopup(zonePopup(document, name, desc));
 
 					if (isCenter) {
 						latLngs.forEach((c) => allLatLngs.push(c));

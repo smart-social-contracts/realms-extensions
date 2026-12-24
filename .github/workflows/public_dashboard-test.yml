@@ -5,11 +5,13 @@ on:
     branches: [ main, develop ]
     paths:
       - 'extensions/public_dashboard/**'
+      - 'extensions/_shared/**'
       - '.github/workflows/public_dashboard-test.yml'
   pull_request:
     branches: [ main, develop, feat/layered-codex ]
     paths:
       - 'extensions/public_dashboard/**'
+      - 'extensions/_shared/**'
       - '.github/workflows/public_dashboard-test.yml'
 
 jobs:
@@ -20,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: What the page shows of the realm's status
+      - name: Install the page from its lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: extensions/public_dashboard/frontend-rt
+      - name: What the page shows of the realm's status, and its map popups
         run: npm test
         working-directory: extensions/public_dashboard/frontend-rt
