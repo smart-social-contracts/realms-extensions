@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --experimental-strip-types --test src/contracts.test.ts src/lots.test.ts src/i18n.test.ts ../../_shared/frontend/units.test.ts ../../_shared/frontend/realm-day.test.ts"
+    "test": "node --experimental-strip-types --test src/contracts.test.ts src/lots.test.ts src/openings.test.ts src/i18n.test.ts ../../_shared/frontend/units.test.ts ../../_shared/frontend/realm-day.test.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",

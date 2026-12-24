@@ -7,6 +7,7 @@
 	import { linkedRealms, money, type RealmFacts } from './contracts';
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { bidsOfLot, lotsOf, openLots, winningBid, type Lot, type LotInput } from './lots';
+	import { openingsOf, unopenedReasons, unopenedText, type Unopened } from './openings';
 	import {
 		isNarrowViewport,
 		persistSessionFlag,
@@ -118,7 +119,7 @@
 	let winningBidId = $state('');
 	let awardJustification = $state('');
 	// Sealed bids this caller could not open at the reveal, and why they stay sealed: the realm needs a reason for each.
-	let unreadableBids = $state<string[]>([]);
+	let unopenedBids = $state<Unopened[]>([]);
 	let unopenedReason = $state('');
 	// A tender with lots is awarded one lot at a time: the bid chosen, the justification and the reason for leaving it, by lot.
 	let lotWinners = $state<Record<string, string>>({});
@@ -364,7 +365,7 @@
 		view = 'detail';
 		winningBidId = '';
 		awardJustification = '';
-		unreadableBids = [];
+		unopenedBids = [];
 		unopenedReason = '';
 		bidLot = '';
 		bids = [];
@@ -464,36 +465,26 @@
 
 	/** The price and nonce sealed in ``bid``, which the realm shows encrypted once bidding has closed, or null when this
 	 *  caller cannot read it (not one of its recipients, or no crypto). */
-	async function openingOf(bid: any): Promise<{ price: number; nonce: string } | null> {
+	async function sealedIn(bid: any): Promise<BidPayload | null> {
 		const ref = parsePayloadRef(bid.payload_ref);
 		if (!ref || !ctx.crypto?.decryptScope) return null;
-		try {
-			const payload = await ctx.crypto.decryptScope<BidPayload>(ref.scope, ref.ciphertext);
-			return Number.isInteger(payload?.price) && payload?.nonce ? { price: payload.price!, nonce: payload.nonce } : null;
-		} catch {
-			return null;
-		}
+		return ctx.crypto.decryptScope<BidPayload>(ref.scope, ref.ciphertext);
 	}
 
-	/** Reveal the bids with their openings. A bid that cannot be opened here stays sealed only with a reason the caller
+	/** Reveal the bids with their openings, each checked against the bid's commitment (``openingsOf``). A bid that cannot
+	 *  be read here, or whose price and nonce do not match its commitment, stays sealed only with a reason the caller
 	 *  gives, which the realm records; it is then out of the evaluation and the award. */
 	async function revealBids() {
 		if (!selected) return;
-		const openings: Record<string, { price: number; nonce: string }> = {};
-		const unreadable: string[] = [];
-		for (const bid of bids.filter((b) => b.sealed)) {
-			const opening = await openingOf(bid);
-			if (opening) openings[bid.id] = opening;
-			else unreadable.push(bid.id);
-		}
-		unreadableBids = unreadable;
-		if (unreadable.length && !unopenedReason.trim()) {
-			actionError = `${unreadable.join(', ')} could not be opened here: say why ${unreadable.length === 1 ? 'it stays' : 'they stay'} sealed, then reveal again`;
+		const { openings, unopened } = await openingsOf(bids.filter((b) => b.sealed), sealedIn, sha256Hex);
+		unopenedBids = unopened;
+		if (unopened.length && !unopenedReason.trim()) {
+			actionError = `${unopenedText(unopened)}: say why ${unopened.length === 1 ? 'it stays' : 'they stay'} sealed, then reveal again`;
 			return;
 		}
-		const unopened = Object.fromEntries(unreadable.map((id) => [id, unopenedReason.trim()]));
-		return act('bids_reveal', { tender: selected.id, openings, ...(unreadable.length ? { unopened } : {}) }, (res) => {
-			unreadableBids = [];
+		const reasons = unopenedReasons(unopened, unopenedReason);
+		return act('bids_reveal', { tender: selected.id, openings, ...(unopened.length ? { unopened: reasons } : {}) }, (res) => {
+			unopenedBids = [];
 			unopenedReason = '';
 			return `${res.revealed ?? 0} bid(s) revealed${res.unopened?.length ? `, ${res.unopened.join(', ')} left sealed` : ''} — evaluation started`;
 		});
@@ -914,9 +905,9 @@
 				{#if (selected.status === 'closed' || (selected.status === 'open' && biddingEnded)) && canManage}
 					<button class="rounded bg-indigo-600 px-3 py-1.5 text-sm text-white" disabled={busy} onclick={revealBids}>Reveal bids &amp; start evaluation</button>
 				{/if}
-				{#if unreadableBids.length && canManage}
+				{#if unopenedBids.length && canManage}
 					<label class="flex w-full flex-col gap-1 text-xs text-gray-600">
-						Why {unreadableBids.join(', ')} {unreadableBids.length === 1 ? 'stays' : 'stay'} sealed (kept in the realm's record)
+						{unopenedText(unopenedBids)}. Why {unopenedBids.length === 1 ? 'it stays' : 'they stay'} sealed (kept in the realm's record)
 						<input class="rounded border px-2 py-1 text-sm" bind:value={unopenedReason} placeholder="e.g. the vendor sent no readable bid" />
 					</label>
 				{/if}
