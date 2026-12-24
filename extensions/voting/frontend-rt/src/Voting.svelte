@@ -5,6 +5,7 @@
 	import FederalVotes from './FederalVotes.svelte';
 	import LegislationChange from './LegislationChange.svelte';
 	import { releaseChangeOf } from './legislationChange';
+	import { installLinesOf, linesName } from './install';
 	import LinkPicker from './LinkPicker.svelte';
 	import ProposalLinks from './ProposalLinks.svelte';
 	import TagPicker from './TagPicker.svelte';
@@ -326,6 +327,20 @@
 		selectedProposal ? parseProposalAction(selectedProposal) : {},
 	);
 	let formSubtitle = $derived(t(`form_subtitle_${formProposalType}`));
+	/**
+	 * The realm's lines for a codex_install, shown in place of the page's own reading of its arguments. What the page
+	 * reads at the action's address (the change list, the release) is shown below them only when the lines name it.
+	 */
+	let installLines = $derived(
+		selectedProposalAction.op === 'codex_install' ? (selectedProposal?.install ?? null) : null,
+	);
+	let installShowsChange = $derived(
+		!!installLines &&
+			((!!selectedProposalAction.change_list &&
+				linesName(installLines, selectedProposalAction.change_list.url, selectedProposalAction.change_list.checksum)) ||
+				(!!selectedProposalAction.release &&
+					linesName(installLines, selectedProposalAction.release.source, selectedProposalAction.release.version))),
+	);
 
 	const UPGRADE_OPS: Record<string, UpgradeTarget> = {
 		codex_install: 'codex',
@@ -396,6 +411,8 @@
 			action: p.action ?? null,
 			// How the release an install proposal names stands against the one the realm runs (realms-gos §11.6).
 			release_change: releaseChangeOf(detail?.release_change),
+			// What a codex_install would put in place, as the realm describes it (null: a realm that does not say).
+			install: installLinesOf(detail?.install),
 			links: Array.isArray(p.links) ? p.links : [],
 			tags: tagsOf(p),
 			replaced_by: String(p.replaced_by ?? ''),
@@ -1586,6 +1603,31 @@
 								<dd class="font-mono text-xs break-all text-gray-900">{selectedProposalAction.to_principal || '—'}</dd>
 							</div>
 						</dl>
+					{:else if selectedProposalType === 'upgrade' && installLines}
+						<p class="text-xs text-gray-500 mb-2">{t('install_described')}</p>
+						<dl class="grid grid-cols-1 gap-3 text-sm" data-testid="install-lines">
+							{#each installLines as line}
+								<div>
+									<dt class="text-xs text-gray-500">{line.label}</dt>
+									<dd class="text-gray-900 break-words">{line.value}</dd>
+								</div>
+							{/each}
+						</dl>
+						{#if installShowsChange}
+							<div class="mt-4">
+								{#key selectedProposal.id}
+									<LegislationChange
+										changeList={selectedProposalAction.change_list ?? null}
+										release={selectedProposalAction.release ?? null}
+										releaseChange={selectedProposal.release_change ?? null}
+										open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
+										{locale}
+										{read}
+										loadMonaco={ctx.ui?.loadMonaco}
+									/>
+								{/key}
+							</div>
+						{/if}
 					{:else if selectedProposalType === 'upgrade' && (selectedProposalAction.change_list || selectedProposalAction.release)}
 						{#key selectedProposal.id}
 							<LegislationChange
