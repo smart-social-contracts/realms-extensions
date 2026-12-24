@@ -73,6 +73,11 @@ cd extensions/<ext_id>/frontend-rt
 npm install --package-lock-only --ignore-scripts --before="$(date -u -d '14 days ago' +%F)"
 ```
 
+npm 10.9.2 stops with "Cannot read properties of null (reading 'edgesOut')" on the pages that test with vitest 4
+(admin_dashboard, land_registry, voting); npm 11 (11.21.3) makes their lockfiles, and npm 10's `npm ci` installs
+from them. The e2e test packages (`extensions/*/tests/e2e`, `extensions/_shared/testing/e2e`) are locked the same
+way.
+
 See the root `AGENTS.md` ("Fast Remote Extension Deploy") for the install call and full
 deploy options.
 

@@ -17,10 +17,12 @@ env/
 node_modules
 .npm
 *.log
-# Each page's lockfile is committed: its build installs only what it lists (`npm ci --ignore-scripts`). The
-# other package folders (dev-server, e2e tests) keep theirs local.
+# The lockfiles of the pages and of the e2e test packages are committed: every install there takes only what
+# they list (`npm ci --ignore-scripts`). The dev server keeps its own local.
 package-lock.json
 !extensions/*/frontend-rt/package-lock.json
+!extensions/*/tests/e2e/package-lock.json
+!extensions/_shared/testing/e2e/package-lock.json
 
 # Playwright test artifacts
 playwright-report/
