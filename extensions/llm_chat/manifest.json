@@ -1,6 +1,6 @@
 {
   "name": "llm_chat",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "ggg_api_version": 1,
   "capabilities": [
     "caller.get",
@@ -30,5 +30,8 @@
   "hideFooter": true,
   "entry_access": {
     "default": "realm.data_view"
-  }
+  },
+  "operations": [
+    "codex_status"
+  ]
 }

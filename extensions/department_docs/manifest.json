@@ -1,6 +1,6 @@
 {
   "name": "department_docs",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Write and share private documents with everyone in your department; only people in that department can read what you publish.",
   "author": "Smart Social Contracts",
   "ggg_api_version": 1,
@@ -26,7 +26,9 @@
     "document_list",
     "document_get",
     "document_store",
-    "document_delete"
+    "document_delete",
+    "crypto_public_key",
+    "crypto_derive_key"
   ],
   "functions": [
     "list_departments",

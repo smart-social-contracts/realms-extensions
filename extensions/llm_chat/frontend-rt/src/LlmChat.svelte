@@ -385,15 +385,14 @@
 			const [objType, objId] = explain.split(':');
 			if (objType === 'codex' && objId) {
 				isExplainMode = true;
+			// The realm's codex is named by its id and version, as codex_status shows it; any other by its id.
 			ctx.backend
-				.extension_sync_call('codex_viewer', 'get_codex_details', JSON.stringify({ codex_id: objId }))
-					.then((response: any) => {
-						if (response.success) {
-							const data =
-								typeof response.response === 'string'
-									? JSON.parse(response.response)
-									: response.response;
-							const codexName = data.codex?.name || `codex_${objId}`;
+				.read('codex_status')
+					.then((status: any) => {
+						if (status?.ok) {
+							const codex = status.codex;
+							const codexName =
+								codex?.id === objId ? [codex.id, codex.version].filter(Boolean).join(' ') : `codex_${objId}`;
 							const codexLink = `/extensions/codex_viewer/${objId}`;
 							pendingExplainCodexId = objId;
 							newMessage = `Please explain this codex: [${codexName}](${codexLink})`;
