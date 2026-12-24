@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-24
+
 ### Changed
 - "Reveal bids" opens each sealed bid with the price and nonce sealed in it, which the requester's staff can read once
   bidding has closed, and sends them as the bids' openings, each checked first against the bid's commitment. A bid that
