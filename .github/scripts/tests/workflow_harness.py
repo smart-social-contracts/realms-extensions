@@ -69,7 +69,28 @@ fi
 exec "$REAL_GIT" "$@"
 ''',
 }
-LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node", "icp")
+STUBS["icp"] = r'''#!/usr/bin/env python3
+# Logs each call, with the content of its --args-file, and answers it as $STUB_ICP_REPLIES says: a JSON list of
+# [text in the call, reply, exit code], the first match wins; any other call gets a reply that holds no error.
+import json, os, sys
+args = sys.argv[1:]
+line = " ".join(args)
+if "--args-file" in args:
+    with open(args[args.index("--args-file") + 1]) as f:
+        line += " " + f.read().strip()
+with open(os.path.join(os.environ["STUB_LOG"], "icp.log"), "a") as f:
+    f.write(line + "\n")
+reply, code = '("{\\"ok\\": true}")', 0
+rules = os.environ.get("STUB_ICP_REPLIES", "")
+if rules and os.path.exists(rules):
+    for text, answer, exit_code in json.load(open(rules)):
+        if text in line:
+            reply, code = answer, exit_code
+            break
+print(reply)
+sys.exit(code)
+'''
+LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node")
 
 
 class Workspace:
@@ -116,6 +137,10 @@ class Workspace:
         path.write_text(json.dumps(data, indent=2) + "\n")
         if code is not None:
             (d / "code.py").write_text(code)
+
+    def icp_replies(self, *rules):
+        """How the icp stub answers: (text in the call, reply, exit code), the first match wins."""
+        (self.root / "icp-replies.json").write_text(json.dumps([list(r) for r in rules]))
 
     def commit_and_push(self, message, tags=(), lightweight_tags=()):
         if self.main_sha():  # the workflow may have pushed to main since
@@ -227,7 +252,7 @@ class Run:
         env_base.update(self.global_env)
         env_base.update(
             PATH=f"{self.w.bin}:{os.environ['PATH']}" if self.stubs else os.environ["PATH"],
-            REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs),
+            REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs), STUB_ICP_REPLIES=str(self.w.root / "icp-replies.json"),
             STUB_ORIGIN=str(self.w.origin), GITHUB_WORKSPACE=str(self.ws),
             GITHUB_STEP_SUMMARY=str(self.logs / "summary.md"),
             GIT_AUTHOR_NAME="runner", GIT_AUTHOR_EMAIL="runner@example.com",

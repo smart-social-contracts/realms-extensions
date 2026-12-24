@@ -235,6 +235,84 @@ def test_publish_uploads_a_real_version(w):
     assert "store_file" in icp and "publish_namespace" in icp and "ext/a/1.0.0" in icp
 
 
+def with_files(w, ext, files):
+    """Files of an extension's package (backend/…, frontend/…), committed."""
+    for rel, content in files.items():
+        path = w.seed / "extensions" / ext / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+    w.commit_and_push(f"files of {ext}")
+
+
+def published(run):
+    return [line for line in run.calls("icp") if " publish_namespace " in line]
+
+
+def uploaded(run):
+    return [line for line in run.calls("icp") if " store_file " in line]
+
+
+PACKAGE = {"backend/entry.py": "x = 1\n", "backend/lib/util.py": "y = 2\n", "frontend/index.js": "export {}\n",
+           "frontend/style.css": "a {}\n"}
+
+
+def test_publish_sends_every_file_of_a_package_then_publishes_it(w):
+    with_files(w, "a", PACKAGE)
+    run = ok(publish(w, "a"))
+    sent = "\n".join(uploaded(run))
+    for rel in ("manifest.json", *PACKAGE):
+        assert f"\\\"path\\\": \\\"{rel}\\\"" in sent, rel
+    assert len(published(run)) == 1 and "ext/a/1.0.0" in published(run)[0]
+
+
+@pytest.mark.parametrize("refused", ["backend/lib/util.py", "frontend/index.js", "manifest.json"])
+def test_a_file_the_registry_refuses_stops_its_package(w, refused):
+    with_files(w, "a", PACKAGE)
+    w.icp_replies((f'\\"path\\": \\"{refused}\\"', '("{\\"error\\": \\"File too large\\"}")', 0))
+    run = publish(w, "a")
+    assert not run.ok and run.failed_step == "Publish extensions to registry"
+    assert "File too large" in run.output and f"the upload of {refused} failed" in run.output
+    assert "a v1.0.0 is not published" in run.output and "1 failed" in run.output
+    assert not published(run), "the namespace is not published"
+
+
+def test_a_failed_upload_command_stops_its_package(w):
+    with_files(w, "a", PACKAGE)
+    w.icp_replies(('frontend/style.css', "Error: the replica rejected the call", 1))
+    run = publish(w, "a")
+    assert not run.ok and "the upload of frontend/style.css failed" in run.output
+    assert "the replica rejected the call" in run.output
+    assert not published(run)
+
+
+def test_a_file_too_large_for_one_call_is_not_sent(w):
+    with_files(w, "a", {"backend/entry.py": "x = 1\n", "frontend/big.js": b"/" * (256 * 1024 + 1)})
+    run = publish(w, "a")
+    assert not run.ok and "frontend/big.js is 262145 bytes" in run.output
+    assert not any("frontend/big.js" in line for line in uploaded(run)) and not published(run)
+
+
+def test_a_file_of_256_kib_is_sent_whole(w):
+    with_files(w, "a", {"frontend/big.js": b"/" * (256 * 1024)})
+    run = ok(publish(w, "a"))
+    assert any("frontend/big.js" in line for line in uploaded(run)) and len(published(run)) == 1
+
+
+def test_one_package_stopped_the_others_still_published_and_the_job_fails(w):
+    with_files(w, "a", PACKAGE)
+    with_files(w, "b", PACKAGE)
+    w.icp_replies(("ext/a/1.0.0", '("{\\"error\\": \\"Not a publisher of ext/a/1.0.0\\"}")', 0))
+    run = publish(w, "all")
+    assert not run.ok and "2 published, 1 failed" in run.output
+    assert sorted(line.split("ext/")[1].split("\\")[0] for line in published(run)) == ["b/2.0.0", "c/0.1.0"]
+
+
+def test_a_refused_publish_namespace_fails_the_job(w):
+    w.icp_replies((" publish_namespace ", '("{\\"error\\": \\"Namespace locked\\"}")', 0))
+    run = publish(w, "a")
+    assert not run.ok and "Namespace locked" in run.output and "Failed to publish namespace for a" in run.output
+
+
 # --- the real realms CLI (network) ---------------------------------------------
 
 REAL_CLI_STEPS = ("Install dependencies", "Discover extensions", "Clone realms framework",

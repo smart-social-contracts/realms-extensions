@@ -79,6 +79,65 @@ jobs:
 
           PUBLISHED=0
           FAILED=0
+          # store_file takes one file in one call, at most 256 KiB of it.
+          MAX_FILE_BYTES=262144
+
+          # The call's Candid argument goes in a file: a file's content is more than one command-line argument holds.
+          ARG_FILE=$(mktemp)
+
+          # registry_call <method> <JSON>: one call to the registry, with the JSON as its text argument. It fails when
+          # icp fails, or when the registry's reply holds an error (a refusal comes back as {"error": ...} and icp
+          # still exits 0).
+          registry_call() {
+            local method="$1" reply
+            printf '%s' "$2" | python -c '
+          import sys
+          text = sys.stdin.read()
+          print("(\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\")")
+          ' > "$ARG_FILE"
+            if ! reply=$(icp canister call "$REGISTRY_CANISTER" "$method" --args-file "$ARG_FILE" -n ic 2>&1); then
+              printf '%s\n' "$reply"
+              return 1
+            fi
+            printf '%s\n' "$reply"
+            printf '%s' "$reply" | python .github/scripts/registry_reply.py
+          }
+
+          # upload <file> <path in the namespace> <content type>: one file into $NAMESPACE.
+          upload() {
+            local file="$1" rel="$2" ct="$3" size payload
+            size=$(wc -c < "$file")
+            if [ "$size" -gt "$MAX_FILE_BYTES" ]; then
+              echo "::error::${ext_id}: ${rel} is ${size} bytes; the registry takes at most ${MAX_FILE_BYTES} in one store_file"
+              return 1
+            fi
+            payload=$(NS="$NAMESPACE" REL="$rel" CT="$ct" FILE="$file" python -c '
+          import base64, json, os
+          with open(os.environ["FILE"], "rb") as f:
+              content = base64.b64encode(f.read()).decode()
+          print(json.dumps({"namespace": os.environ["NS"], "path": os.environ["REL"], "content_b64": content,
+                            "content_type": os.environ["CT"]}))
+          ')
+            echo "  Uploading ${rel}..."
+            registry_call store_file "$payload" || {
+              echo "::error::${ext_id}: the upload of ${rel} failed"
+              return 1
+            }
+          }
+
+          content_type() {
+            case "$1" in
+              *.js)      echo "application/javascript" ;;
+              *.svelte)  echo "text/plain" ;;
+              *.css)     echo "text/css" ;;
+              *.html)    echo "text/html" ;;
+              *.json)    echo "application/json" ;;
+              *.ts)      echo "text/plain" ;;
+              *.svg)     echo "image/svg+xml" ;;
+              *.png)     echo "image/png" ;;
+              *)         echo "application/octet-stream" ;;
+            esac
+          }
 
           while IFS= read -r ext_id; do
             [ -z "$ext_id" ] && continue
@@ -107,80 +166,36 @@ jobs:
             echo "  Namespace: ${NAMESPACE}"
             echo "========================================="
 
-            # Upload manifest.json
-            CONTENT_B64=$(base64 -w0 "${EXT_DIR}/manifest.json")
-            PAYLOAD=$(python -c "
-          import json
-          print(json.dumps({
-              'namespace': '${NAMESPACE}',
-              'path': 'manifest.json',
-              'content_b64': '${CONTENT_B64}',
-              'content_type': 'application/json'
-          }))
-          ")
-            CANDID_ARG="(\"$(echo "$PAYLOAD" | sed 's/\\/\\\\/g; s/"/\\"/g')\")"
-            echo "  Uploading manifest.json..."
-            icp canister call "$REGISTRY_CANISTER" store_file "$CANDID_ARG" -n ic || { echo "::error::Failed to upload manifest.json for ${ext_id}"; FAILED=$((FAILED+1)); continue; }
+            # Every file goes up, or the namespace is not published. The loops read from process substitution, not
+            # a pipe, so that they run in this shell and a failed upload is seen here.
+            UPLOAD_FAILED=0
+            upload "${EXT_DIR}/manifest.json" manifest.json application/json || UPLOAD_FAILED=1
 
-            # Upload backend files
-            if [ -d "${EXT_DIR}/backend" ]; then
-              find "${EXT_DIR}/backend" -type f -name "*.py" | while read -r py_file; do
-                REL_PATH="backend/$(echo "$py_file" | sed "s|${EXT_DIR}/backend/||")"
-                CONTENT_B64=$(base64 -w0 "$py_file")
-                PAYLOAD=$(python -c "
-          import json
-          print(json.dumps({
-              'namespace': '${NAMESPACE}',
-              'path': '${REL_PATH}',
-              'content_b64': '${CONTENT_B64}',
-              'content_type': 'text/plain'
-          }))
-          ")
-                CANDID_ARG="(\"$(echo "$PAYLOAD" | sed 's/\\/\\\\/g; s/"/\\"/g')\")"
-                echo "  Uploading ${REL_PATH}..."
-                icp canister call "$REGISTRY_CANISTER" store_file "$CANDID_ARG" -n ic || echo "::warning::Failed to upload ${REL_PATH}"
-              done
+            if [ "$UPLOAD_FAILED" = 0 ] && [ -d "${EXT_DIR}/backend" ]; then
+              while IFS= read -r -d '' py_file; do
+                upload "$py_file" "backend/${py_file#"${EXT_DIR}/backend/"}" text/plain || { UPLOAD_FAILED=1; break; }
+              done < <(find "${EXT_DIR}/backend" -type f -name "*.py" -print0 | sort -z)
             fi
 
-            # Upload frontend files (served directly from registry via HTTP)
-            if [ -d "${EXT_DIR}/frontend" ]; then
-              find "${EXT_DIR}/frontend" -type f \( -name "*.js" -o -name "*.svelte" -o -name "*.css" -o -name "*.html" -o -name "*.json" -o -name "*.ts" -o -name "*.svg" -o -name "*.png" \) | while read -r fe_file; do
-                REL_PATH="frontend/$(echo "$fe_file" | sed "s|${EXT_DIR}/frontend/||")"
-                CONTENT_B64=$(base64 -w0 "$fe_file")
+            # Frontend files (served directly from registry via HTTP)
+            if [ "$UPLOAD_FAILED" = 0 ] && [ -d "${EXT_DIR}/frontend" ]; then
+              while IFS= read -r -d '' fe_file; do
+                upload "$fe_file" "frontend/${fe_file#"${EXT_DIR}/frontend/"}" "$(content_type "$fe_file")" \
+                  || { UPLOAD_FAILED=1; break; }
+              done < <(find "${EXT_DIR}/frontend" -type f \( -name "*.js" -o -name "*.svelte" -o -name "*.css" -o -name "*.html" -o -name "*.json" -o -name "*.ts" -o -name "*.svg" -o -name "*.png" \) -print0 | sort -z)
+            fi
 
-                # Guess content type
-                CT="application/octet-stream"
-                case "$fe_file" in
-                  *.js)      CT="application/javascript" ;;
-                  *.svelte)  CT="text/plain" ;;
-                  *.css)     CT="text/css" ;;
-                  *.html)    CT="text/html" ;;
-                  *.json)    CT="application/json" ;;
-                  *.ts)      CT="text/plain" ;;
-                  *.svg)     CT="image/svg+xml" ;;
-                  *.png)     CT="image/png" ;;
-                esac
-
-                PAYLOAD=$(python -c "
-          import json
-          print(json.dumps({
-              'namespace': '${NAMESPACE}',
-              'path': '${REL_PATH}',
-              'content_b64': '${CONTENT_B64}',
-              'content_type': '${CT}'
-          }))
-          ")
-                CANDID_ARG="(\"$(echo "$PAYLOAD" | sed 's/\\/\\\\/g; s/"/\\"/g')\")"
-                echo "  Uploading ${REL_PATH}..."
-                icp canister call "$REGISTRY_CANISTER" store_file "$CANDID_ARG" -n ic || echo "::warning::Failed to upload ${REL_PATH}"
-              done
+            if [ "$UPLOAD_FAILED" != 0 ]; then
+              echo "::error::${ext_id} v${VERSION} is not published: a file of it did not reach the registry"
+              FAILED=$((FAILED+1))
+              continue
             fi
 
             # Mark namespace as published (atomically makes it visible to queries)
-            PUB_PAYLOAD=$(python -c "import json; print(json.dumps({'namespace': '${NAMESPACE}'}))")
-            PUB_ARG="(\"$(echo "$PUB_PAYLOAD" | sed 's/\\/\\\\/g; s/"/\\"/g')\")"
+            PUB_PAYLOAD=$(NS="$NAMESPACE" python -c 'import json, os; print(json.dumps({"namespace": os.environ["NS"]}))')
             echo "  Publishing namespace ${NAMESPACE}..."
-            icp canister call "$REGISTRY_CANISTER" publish_namespace "$PUB_ARG" -n ic || { echo "::error::Failed to publish namespace for ${ext_id}"; FAILED=$((FAILED+1)); continue; }
+            registry_call publish_namespace "$PUB_PAYLOAD" \
+              || { echo "::error::Failed to publish namespace for ${ext_id}"; FAILED=$((FAILED+1)); continue; }
 
             echo "  ✅ Published ${ext_id} v${VERSION}"
             PUBLISHED=$((PUBLISHED+1))
