@@ -57,7 +57,8 @@ runs:
       run: |
         dir="${{ inputs.extension }}/frontend-rt"
         if [ -f "$dir/package.json" ]; then
-          (cd "$dir" && npm install --no-audit --no-fund && npm run build && ls -la dist)
+          [ -f "$dir/package-lock.json" ] || { echo "::error::$dir has no package-lock.json: a page is built only from its lockfile (npm install --package-lock-only --ignore-scripts, then commit it)"; exit 1; }
+          (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund && npm run build && ls -la dist)
         fi
 
     - name: Publish the extension and a minimal codex, then launch

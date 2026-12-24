@@ -223,7 +223,7 @@ jobs:
         echo "Changed extensions for screenshot capture:$CHANGED_EXTS"
 
         cd extensions/_shared/testing/e2e
-        npm install
+        npm ci --ignore-scripts --no-audit --no-fund
         npx playwright install chromium --with-deps
 
         cd "$GITHUB_WORKSPACE"

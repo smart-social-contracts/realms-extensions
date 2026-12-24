@@ -30,7 +30,7 @@ jobs:
 
     - name: Install dependencies
       working-directory: extensions/journal/frontend-rt
-      run: npm install --no-audit --no-fund --silent
+      run: npm ci --ignore-scripts --no-audit --no-fund
 
     - name: Unit tests
       working-directory: extensions/journal/frontend-rt
@@ -47,7 +47,7 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y poppler-utils
         cd extensions/journal/tests/e2e
-        npm install --no-audit --no-fund --silent
+        npm ci --ignore-scripts --no-audit --no-fund
         npx playwright install chromium --with-deps
 
     - name: Browser tests

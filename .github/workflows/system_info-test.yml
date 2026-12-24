@@ -76,7 +76,7 @@ jobs:
       run: |
         if [ -d extensions/system_info/tests/e2e ]; then
           cd extensions/system_info/tests/e2e
-          npm install
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install chromium --with-deps
         fi
 
