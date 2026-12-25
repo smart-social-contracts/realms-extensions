@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { description as extensionDescription } from '../../manifest.json';
+	import { listAllPages } from '../../../_shared/frontend/registry-listing';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -112,20 +113,13 @@
 		return `https://${canisterId}.icp0.io`;
 	}
 
-	async function fetchJson<T>(url: string): Promise<T> {
-		const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-		if (!resp.ok) {
-			throw new Error(`HTTP ${resp.status} from ${url}: ${await resp.text().catch(() => '')}`);
-		}
-		return (await resp.json()) as T;
-	}
-
+	// Every page of the registry's listings (_shared/frontend/registry-listing), not only the first.
 	async function listRegistryExtensions(canisterId: string): Promise<RegistryExtension[]> {
-		return fetchJson<RegistryExtension[]>(`${fileRegistryBaseUrlFor(canisterId)}/api/extensions`);
+		return listAllPages<RegistryExtension>(fileRegistryBaseUrlFor(canisterId), '/api/extensions');
 	}
 
 	async function listRegistryCodices(canisterId: string): Promise<RegistryCodex[]> {
-		return fetchJson<RegistryCodex[]>(`${fileRegistryBaseUrlFor(canisterId)}/api/codices`);
+		return listAllPages<RegistryCodex>(fileRegistryBaseUrlFor(canisterId), '/api/codices');
 	}
 
 	function compareVersions(a: string, b: string): number {
@@ -325,7 +319,8 @@
 			errors.push(`codices: ${e?.message ?? String(e)}`);
 			return [] as RegistryCodex[];
 		});
-		if (errors.length > 0 && exts.length === 0 && codices.length === 0) {
+		// A listing that failed, or was cut, is said so even when the other was read: the catalog would be short.
+		if (errors.length > 0) {
 			registryErrors = [`Failed to load from registry ${shortId(FILE_REGISTRY_ID)}: ${errors.join('; ')}`];
 		}
 

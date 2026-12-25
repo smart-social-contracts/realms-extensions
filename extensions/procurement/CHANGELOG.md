@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-24
+
+### Changed
+- "Reveal bids" opens each sealed bid with the price and nonce sealed in it, which the requester's staff can read once
+  bidding has closed, and sends them as the bids' openings, each checked first against the bid's commitment. A bid that
+  cannot be read here, or whose price and nonce do not match its commitment, stays sealed only with the reason the
+  caller types; the page says which of the two each is, and the realm records both. Such a bid is then out of the
+  evaluation and the award, and the others are revealed. Before, the reveal sent no openings, and every bid was shown
+  unchecked against its commitment.
+- "Close bidding" is offered only while no bid is in: a request with bids closes at its closing date, which every
+  vendor bid by.
+
 ## [0.6.2] - 2026-11-13
 
 ### Fixed

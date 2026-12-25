@@ -1,6 +1,6 @@
 {
   "name": "package_manager",
-  "version": "0.4.0",
+  "version": "0.4.2",
   "description": "Install, update, and remove extensions and codex packages, browse what's available from registries, and buy offerings from the marketplace.",
   "author": "Realms Team",
   "categories": [
@@ -26,5 +26,13 @@
   },
   "screenshots": [
     "screenshots/01-overview.png"
+  ],
+  "operations": [
+    "extension_list",
+    "codex_status",
+    "extension_install",
+    "extension_uninstall",
+    "codex_install",
+    "codex_uninstall"
   ]
 }

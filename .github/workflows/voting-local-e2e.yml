@@ -63,8 +63,8 @@ jobs:
 
       - name: Install the test dependencies
         run: |
-          npm install --no-audit --no-fund --prefix extensions/_shared/testing/e2e
-          npm install --no-audit --no-fund --prefix extensions/voting/tests/e2e
+          npm ci --ignore-scripts --no-audit --no-fund --prefix extensions/_shared/testing/e2e
+          npm ci --ignore-scripts --no-audit --no-fund --prefix extensions/voting/tests/e2e
           npx --prefix extensions/voting/tests/e2e playwright install --with-deps chromium
 
       - name: Voting UI test

@@ -1,6 +1,6 @@
 {
   "name": "task_monitor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "runtime": "in_process",
   "description": "Watch background jobs across your realm: see what is running, start or stop tasks, set schedules, and read execution logs when something fails.",
   "author": "Realms Team",

@@ -16,7 +16,6 @@ import json
 
 from ggg_sdk import ctx, ServiceCallError
 
-DEFAULT_BILLING_SERVICE_URL = "https://billing.realmsgos.dev"
 UPGRADE_COST_CREDITS = 5
 
 CONFIG_TYPE = "ManagedServicesConfig"
@@ -35,6 +34,19 @@ def _config_row(key):
     for row in ctx.own.list(CONFIG_TYPE, where={"key": key}, limit=1):
         return row
     return None
+
+
+def https_url(text):
+    """``text`` as a billing address: an https URL with a host and no credentials, else "". There is no default
+    address: a realm names its own billing service with ``set_config``."""
+    url = str(text or "").strip()
+    if not url.startswith("https://"):
+        return ""
+    host = url[len("https://"):].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    name = host.split(":", 1)[0]
+    if not name or "@" in host or "\\" in url or any(ch.isspace() or not ch.isprintable() for ch in url):
+        return ""
+    return url
 
 
 def _get_cfg(key, default=""):
@@ -57,9 +69,8 @@ def get_config(args: str) -> str:
     try:
         info = ctx.realm_info()
         return _ok({
-            "billing_service_url": _get_cfg(
-                BILLING_URL_KEY, DEFAULT_BILLING_SERVICE_URL
-            ),
+            # "" until the realm names its billing service; an address that is not https is not served.
+            "billing_service_url": https_url(_get_cfg(BILLING_URL_KEY)),
             "realm_canister_id": info.get("canister_id", ""),
             "registry_canister_id": info.get("registry_canister_id", ""),
             "current_version": info.get("version", ""),
@@ -104,9 +115,13 @@ def set_config(args: str) -> str:
     except Exception:
         return _err("Invalid JSON arguments")
 
-    url = str(params.get(BILLING_URL_KEY, "")).strip()
-    if not url:
+    given = str(params.get(BILLING_URL_KEY, "")).strip()
+    if not given:
         return _err("No valid configuration keys provided")
+    url = https_url(given)
+    if not url:
+        return _err(f"{BILLING_URL_KEY} must be an https URL with a host (https://billing.example.org), "
+                    f"not {given[:200]!r}")
 
     try:
         _set_cfg(BILLING_URL_KEY, url)

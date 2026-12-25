@@ -31,7 +31,7 @@ jobs:
 
     - name: Install dependencies
       working-directory: extensions/role_manager/frontend-rt
-      run: npm install --no-audit --no-fund --silent
+      run: npm ci --ignore-scripts --no-audit --no-fund
 
     - name: Test
       working-directory: extensions/role_manager/frontend-rt

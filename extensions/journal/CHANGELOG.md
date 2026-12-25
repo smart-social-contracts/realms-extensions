@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-24
+
+### Changed
+- The page is built from its committed package-lock.json, with no install script (`npm ci --ignore-scripts`).
+
 ## [1.6.0] - 2026-11-12
 
 ### Added

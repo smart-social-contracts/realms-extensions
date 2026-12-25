@@ -5,11 +5,13 @@ on:
     branches: [ main, develop ]
     paths:
       - 'extensions/llm_chat/**'
+      - 'extensions/_shared/**'
       - '.github/workflows/llm_chat-test.yml'
   pull_request:
     branches: [ main, develop, feat/layered-codex ]
     paths:
       - 'extensions/llm_chat/**'
+      - 'extensions/_shared/**'
       - '.github/workflows/llm_chat-test.yml'
 
 jobs:

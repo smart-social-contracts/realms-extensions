@@ -8,7 +8,7 @@
     "test:local": "playwright test -c playwright.local.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.52.0",
+    "@playwright/test": "1.55.1",
     "@types/node": "^20.0.0",
     "monaco-editor": "0.52.2",
     "typescript": "^5.0.0"
