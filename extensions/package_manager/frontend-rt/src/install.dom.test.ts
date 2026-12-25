@@ -1,5 +1,5 @@
 // The one way to install (realms-gos, docs/architecture/trust-and-registry.md): an address and a checksum, for an extension
-// and a codex, at once where one person decides and by a proposal otherwise. The real page on a small fake realm.
+// and a codex. The realm installs at once or files a proposal, and says which. The real page on a small fake realm.
 import { createHash, webcrypto } from 'node:crypto';
 import { mount, unmount } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -25,13 +25,14 @@ let toasts: [string, string][];
 
 interface World {
 	permissions?: string[];
-	policy?: Record<string, unknown>;
+	/** The realm takes a vote on an install: the operation files a proposal instead of running. */
+	votes?: boolean;
 	files?: Record<string, string>;
 	job?: Record<string, unknown>;
 	updateRules?: unknown;
 }
 
-async function open({ permissions = ['all'], policy = {}, files = {}, job = { status: 'done', step: 'switch', error: '' }, updateRules = null }: World = {}) {
+async function open({ permissions = ['all'], votes = false, files = {}, job = { status: 'done', step: 'switch', error: '' }, updateRules = null }: World = {}) {
 	ran = [];
 	toasts = [];
 	const served: Record<string, string> = {
@@ -47,13 +48,12 @@ async function open({ permissions = ['all'], policy = {}, files = {}, job = { st
 		extension_list: () => ({ ok: true, extensions: [], next: null }),
 		codex_status: () => ({ ok: true, codex: null }),
 		department_list: () => ({ ok: true, departments: [{ id: 'Realm', is_root: true }, { id: 'IT', is_root: false }], next: null }),
-		department_get: ({ department }) => ({ ok: true, department: { id: department, policy: department === 'Realm' ? policy : {} } }),
 		codex_update_rules: () => (updateRules ? { ok: true, rules: updateRules } : { ok: false }),
 		install_job: ({ job: id }) => ({ ok: true, job: { id, ...job } }),
 		package_seal: () => ({ ok: true, sealed: true, by: 'market-id', reason: '', required: true }),
-		proposal_create: () => ({ ok: true, proposal: 'P-5' }),
+		proposal_create: () => ({ ok: true, proposal: 'P-6' }),
 	};
-	const answer = async (name: string, args: any = {}) => replies[name]?.(args) ?? { ok: true, job: 'J-1' };
+	const answer = async (name: string, args: any = {}) => replies[name]?.(args) ?? (votes ? { ok: true, proposal: 'P-5' } : { ok: true, job: 'J-1' });
 	const ctx = {
 		config: { fileRegistryCanisterId: 'registry-id' },
 		isAuthenticated: true,
@@ -99,13 +99,22 @@ test('one published before packages had a list installs by name and version', as
 	expect(installed()).toEqual([['extension_install', { extension: 'hello', version: '1.0.0' }]]);
 });
 
-test('the same button files a proposal when it takes a vote', async () => {
-	await open({ files: hello.files, policy: { m: 2, n: 3 } });
+test('the realm files the proposal of whoever holds the permission when it takes a vote, and the page says so', async () => {
+	await open({ files: hello.files, votes: true, permissions: ['extension.install'] });
 	await press(/^Install$/);
 	await said(/^Proposal P-5 filed/);
-	const [[op, args]] = installed();
-	expect(op).toBe('proposal_create');
-	expect(args.action).toEqual({ op: 'extension_install', args: { ...hello.args, extension: 'hello', version: '1.0.0' } });
+	expect(installed()).toEqual([['extension_install', { ...hello.args, extension: 'hello', version: '1.0.0' }]]);
+});
+
+test('whoever does not hold the permission proposes the same install', async () => {
+	await open({ files: hello.files, permissions: ['proposal.create'] });
+	await press(/^Install$/);
+	await said(/^Proposal P-6 filed/);
+	const args = { ...hello.args, extension: 'hello', version: '1.0.0' };
+	const description = `From ${args.url}, checksum ${args.checksum}.`;
+	expect(installed()).toEqual([
+		['proposal_create', { title: 'Install the extension Hello (v1.0.0)', description, action: { op: 'extension_install', args } }],
+	]);
 });
 
 test('an install that fails after it started says why', async () => {
@@ -129,7 +138,7 @@ test('any address installs the same way: a codex is read, its checksum filled in
 });
 
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
-	await open({ files: hello.files, policy: { m: 2, n: 3 } });
+	await open({ files: hello.files, permissions: ['proposal.create'] });
 	await press(/^Install from an address$/);
 	await vi.waitFor(() => expect(target.querySelector('#install-department')).not.toBeNull());
 	type('install-url', hello.args.url);
@@ -140,6 +149,7 @@ test('other bytes than the checksum’s are told before the install, and a depar
 	type('install-department', 'IT');
 	await vi.waitFor(() => expect(target.textContent).toContain('A department decides only'));
 	(target.querySelector('form') as HTMLFormElement).requestSubmit();
-	await said(/^Installed/);
-	expect(installed()).toEqual([['extension_install', { ...hello.args, department: 'IT' }]]);
+	await said(/^Proposal P-6 filed/);
+	const [[op, filed]] = installed();
+	expect([op, filed.department, filed.action]).toEqual(['proposal_create', 'IT', { op: 'extension_install', args: { ...hello.args, department: 'IT' } }]);
 });

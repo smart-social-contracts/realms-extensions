@@ -9,36 +9,35 @@ const file = (path: unknown, over = {}) => ({ path, sha256: HEX, size: 2, ...ove
 const MANIFEST = file('manifest.json');
 const URL = 'https://a.test/org/hello/realms-package.json';
 
-/** A realm whose caller holds `permissions`, where `policy` is the root department's and `it` needs two votes. */
-function realm(permissions: string[], policy: Record<string, unknown> = {}) {
+/** A realm whose caller holds `permissions`, and answers what is run with `reply`. */
+function realm(permissions: string[], reply: Record<string, unknown> = { ok: true, job: 'J-1' }) {
 	const ran: [string, any][] = [];
-	const read = async (name: string, args: any = {}): Promise<any> => {
-		if (name === 'me') return { ok: true, permissions };
-		if (name === 'department_list') return args.from === 1 ? { departments: [{ id: 'it', is_root: false }], next: 2 } : { departments: [{ id: 'hall', is_root: true }], next: null };
-		if (name === 'department_get') return { department: { policy: args.department === 'hall' ? policy : { m: 2, n: 3 } } };
-	};
-	return { ran, read, run: async (name: string, args: any) => (ran.push([name, args]), { ok: true }) };
+	const read = async (name: string): Promise<any> => (name === 'me' ? { ok: true, permissions } : { ok: false, error: `asked ${name}` });
+	return { ran, read, run: async (name: string, args: any) => (ran.push([name, args]), reply) };
 }
-const args = { url: URL, checksum: 'sha256:' + 'a'.repeat(64) };
+const args = { url: URL, checksum: `sha256:${HEX}` };
 const proposal = { title: 'Install hello', description: '' };
 
-test('one person who may decide installs at once, an extension and a codex alike', async () => {
+test('whoever holds the permission calls the operation, and the realm says whether it installed or filed a proposal', async () => {
 	for (const kind of ['extension', 'codex'] as const) {
-		const r = realm([`${kind}.install`]);
-		await requestInstall(r, kind, args, proposal);
-		assert.deepEqual(r.ran, [[`${kind}_install`, args]]);
+		for (const held of ['all', `${kind}.install`]) {
+			for (const reply of [{ ok: true, job: 'J-1' }, { ok: true, proposal: 'P-5' }]) {
+				const r = realm([held], reply);
+				assert.equal(await requestInstall(r, kind, { ...args, department: 'it' }, proposal), reply);
+				assert.deepEqual(r.ran, [[`${kind}_install`, { ...args, department: 'it' }]]);
+			}
+		}
 	}
 });
 
-test('otherwise the same install is a proposal: no permission, a vote of the realm, or of the department named', async () => {
-	for (const [r, given] of [
-		[realm(['proposal.create']), args],
-		[realm(['all'], { m: 1, n: 1, quorum: 5 }), args],
-		[realm(['extension.install']), { ...args, department: 'it' }],
-	] as const) {
-		await requestInstall(r, 'extension', given, proposal);
-		assert.deepEqual(r.ran, [['proposal_create', { ...proposal, action: { op: 'extension_install', args: given } }]]);
-	}
+test('anyone else proposes the same install, to the department chosen or to the whole realm', async () => {
+	const other = realm(['proposal.create', 'codex.install']);
+	await requestInstall(other, 'extension', { ...args, department: 'it' }, proposal);
+	await requestInstall(other, 'extension', args, proposal);
+	assert.deepEqual(other.ran, [
+		['proposal_create', { ...proposal, department: 'it', action: { op: 'extension_install', args: { ...args, department: 'it' } } }],
+		['proposal_create', { ...proposal, action: { op: 'extension_install', args } }],
+	]);
 });
 
 test("a package's list gives each file its address beside it", () => {

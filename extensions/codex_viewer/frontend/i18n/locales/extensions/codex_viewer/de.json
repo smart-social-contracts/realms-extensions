@@ -55,6 +55,7 @@
   "nothing_to_install": "Nichts Neueres zu installieren.",
   "proposed": "Antrag {proposal} eingereicht",
   "install_started": "Installation {job} gestartet",
+  "install_hint": "Darf eine Person allein entscheiden, wird sofort installiert. Sonst wird ein Antrag eingereicht, über den abgestimmt wird.",
   "propose_failed": "Der Antrag konnte nicht eingereicht werden",
   "install_title": "{source} {version} installieren",
   "install_description": "Version {version} von {source} vollständig installieren, aus dem Verzeichnis der Synchronisationsquelle, die dafür bürgt. Die eigene Ebene des Realms bleibt unverändert.",

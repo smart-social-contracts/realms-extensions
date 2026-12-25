@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { UTC, isKnownZone } from '../../../_shared/frontend/realm-time';
 	import { applied } from '../../../_shared/frontend/governed';
-	import { decidesAlone, requestInstall } from '../../../_shared/frontend/packages.ts';
+	import { requestInstall } from '../../../_shared/frontend/packages.ts';
 	import CodexSummary from './CodexSummary.svelte';
 	import Failures from './Failures.svelte';
 	import FlattenedViews from './FlattenedViews.svelte';
@@ -13,8 +13,6 @@
 	let { ctx, status, reload }: { ctx: any; status: CodexStatus; reload: () => Promise<void> } = $props();
 
 	let permissions = $state<string[]>([]);
-	/** Whether the caller's install needs no vote, so that its button says what it does. */
-	let atOnce = $state(false);
 	let views = $state<Record<string, DomainView> | null>(null);
 	// The realm's official time zone (§4.5); a quarter also shows its own beside it.
 	let zones = $state({ official: UTC, local: UTC });
@@ -54,7 +52,6 @@
 			isLayered(status.codex) ? read('codex_views') : null,
 		]);
 		permissions = me?.permissions ?? [];
-		atOnce = can(permissions, 'codex.install') && (await decidesAlone(read, 'codex.install', ''));
 		const zone = info?.realm?.timezone;
 		const own = typeof zone === 'string' && isKnownZone(zone) ? zone : UTC;
 		const official = info?.realm?.official_timezone;
@@ -69,8 +66,8 @@
 		await reload();
 	}
 
-	/** Installs the release at once where one person may decide it, and proposes it otherwise. */
-	async function propose(release: Release, runs = '') {
+	/** Installs the release, or proposes it: the realm says which it did for whoever holds `codex.install`. */
+	async function install(release: Release, runs = '') {
 		const args = { source: release.source, version: release.version };
 		const reply = await requestInstall({ read, run }, 'codex', args, installProposal(t, release, runs));
 		if (!reply.ok) {
@@ -137,12 +134,12 @@
 			sources={status.sync_sources}
 			check={status.check}
 			{zones}
-			canPropose={atOnce || can(permissions, 'proposal.create')}
-			{atOnce}
+			canPropose={can(permissions, 'proposal.create')}
+			canInstall={can(permissions, 'codex.install')}
 			canConfigure={can(permissions, 'realm.configure')}
 			{busy}
 			{proposed}
-			onPropose={propose}
+			onInstall={install}
 			onCheckNow={checkNow}
 			onSaveInterval={saveInterval}
 			onOpenProposal={openProposal}

@@ -187,9 +187,9 @@ export type Kind = 'extension' | 'codex';
 export type Call = (name: string, args?: Record<string, unknown>) => Promise<any>;
 
 /**
- * The one button. When the caller may install and the department that decides lets one person decide, the operation runs
- * and installs at once; otherwise the same install becomes a proposal, voted by the department or by the whole realm. The
- * rule is the realm's, read here only to choose between its two answers: the realm checks it again.
+ * The one button. Whoever holds the permission calls the operation, and the realm says in its reply what it did: it
+ * installs at once where one person decides, and otherwise files the `proposal` itself, with the department that votes.
+ * Anyone else proposes the same install, to the department chosen or to the whole realm.
  */
 export async function requestInstall(
 	{ read, run }: { read: Call; run: Call },
@@ -198,19 +198,10 @@ export async function requestInstall(
 	proposal: { title: string; description: string },
 ): Promise<any> {
 	const op = `${kind}_install`;
-	if (await decidesAlone(read, `${kind}.install`, String(args.department ?? ''))) return run(op, args);
-	return run('proposal_create', { ...proposal, action: { op, args } });
-}
-
-/** Whether the caller holds `permission` and `department` (the whole realm when it is '') needs no vote. */
-export async function decidesAlone(read: Call, permission: string, department: string): Promise<boolean> {
-	const me = await read('me');
-	const held: string[] = me?.permissions ?? [];
-	if (!held.includes('all') && !held.includes(permission)) return false;
-	const decides = department || (await departmentsOf(read)).find((d) => d.is_root)?.id;
-	if (!decides) return false;
-	const policy = (await read('department_get', { department: decides }))?.department?.policy ?? {};
-	return (policy.m ?? 1) <= 1 && (policy.n ?? 1) <= 1 && !policy.quorum && !policy.veto?.length;
+	const held: string[] = (await read('me'))?.permissions ?? [];
+	if (held.includes('all') || held.includes(`${kind}.install`)) return run(op, args);
+	const votes = args.department ? { department: args.department } : {};
+	return run('proposal_create', { ...proposal, ...votes, action: { op, args } });
 }
 
 export async function departmentsOf(read: Call): Promise<{ id: string; is_root: boolean }[]> {

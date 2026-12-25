@@ -55,6 +55,7 @@
   "nothing_to_install": "No hay nada más reciente que instalar.",
   "proposed": "Propuesta {proposal} presentada",
   "install_started": "Instalación {job} iniciada",
+  "install_hint": "Si una sola persona puede decidirlo, se instala al momento. Si no, se presenta una propuesta para votarla.",
   "propose_failed": "No se pudo presentar la propuesta",
   "install_title": "Instalar {source} {version}",
   "install_description": "Instalar entera la versión {version} de {source}, a partir del registro de la fuente de sincronización que la avala. La capa propia del reino no cambia.",

@@ -55,6 +55,7 @@
   "nothing_to_install": "No hi ha res més recent per instal·lar.",
   "proposed": "Proposta {proposal} presentada",
   "install_started": "Instal·lació {job} iniciada",
+  "install_hint": "Si una sola persona pot decidir-ho, s'instal·la al moment. Si no, es presenta una proposta per a votar-la.",
   "propose_failed": "No s'ha pogut presentar la proposta",
   "install_title": "Instal·lar {source} {version}",
   "install_description": "Instal·lar sencera la versió {version} de {source}, a partir del registre de la font de sincronització que l'avala. La capa pròpia del regne no canvia.",

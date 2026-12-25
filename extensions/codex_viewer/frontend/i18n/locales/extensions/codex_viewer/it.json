@@ -55,6 +55,7 @@
   "nothing_to_install": "Niente di più recente da installare.",
   "proposed": "Proposta {proposal} presentata",
   "install_started": "Installazione {job} avviata",
+  "install_hint": "Se una sola persona può deciderlo, l'installazione è immediata. Altrimenti viene presentata una proposta da votare.",
   "propose_failed": "Non è stato possibile presentare la proposta",
   "install_title": "Installa {source} {version}",
   "install_description": "Installa per intero la versione {version} di {source}, dal registro della fonte di sincronizzazione che la garantisce. Il livello proprio del regno non cambia.",

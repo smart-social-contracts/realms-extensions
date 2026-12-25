@@ -55,6 +55,7 @@
   "nothing_to_install": "没有更新的版本可安装。",
   "proposed": "已提交提案 {proposal}",
   "install_started": "安装 {job} 已开始",
+  "install_hint": "如果一个人即可决定，则立即安装。否则会提交一份提案供投票。",
   "propose_failed": "无法提交提案",
   "install_title": "安装 {source} {version}",
   "install_description": "依据为其担保的同步来源的记录，完整安装 {source} 的 {version} 版。本领域自己的层级保持不变。",

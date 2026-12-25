@@ -55,6 +55,7 @@
   "nothing_to_install": "Rien de plus récent à installer.",
   "proposed": "Proposition {proposal} déposée",
   "install_started": "Installation {job} commencée",
+  "install_hint": "Si une seule personne peut en décider, l'installation est immédiate. Sinon, une proposition est déposée pour être votée.",
   "propose_failed": "La proposition n'a pas pu être déposée",
   "install_title": "Installer {source} {version}",
   "install_description": "Installer en entier la version {version} de {source}, d'après le registre de la source de synchronisation qui la garantit. La couche propre du royaume ne change pas.",

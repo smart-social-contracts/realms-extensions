@@ -55,6 +55,7 @@
   "nothing_to_install": "Nothing newer to install.",
   "proposed": "Proposal {proposal} filed",
   "install_started": "Install {job} started",
+  "install_hint": "If one person may decide it, it installs at once. Otherwise this files a proposal to vote on.",
   "propose_failed": "The proposal could not be filed",
   "install_title": "Install {source} {version}",
   "install_description": "Install release {version} of {source} whole, from the record of the sync source that vouches for it. The realm's own layer stays as it is.",
