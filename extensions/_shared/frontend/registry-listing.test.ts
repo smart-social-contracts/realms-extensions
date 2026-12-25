@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LISTING_PAGES_MAX, RegistryListingError, listAllPages } from './registry-listing.ts';
+import { LISTING_PAGES_MAX, RegistryListingError, compareCodePoints, listAllPages } from './registry-listing.ts';
 
 type Page = { items: { ext_id: string }[]; next?: string };
 
@@ -54,6 +54,24 @@ describe('a file registry listing read to its end', () => {
 		await assert.rejects(listAllPages('https://reg', '/api/extensions', undefined, endless), (e: unknown) =>
 			e instanceof RegistryListingError && new RegExp(`runs past ${LISTING_PAGES_MAX} pages`).test(e.message));
 		assert.equal(calls, LISTING_PAGES_MAX);
+	});
+
+	it('orders ids by code point, as the registry sorts them: U+FF5E before U+1F600, which UTF-16 orders the other way', async () => {
+		const tilde = '\uff5e';
+		const smile = '\u{1f600}';
+		assert.equal(smile < tilde, true); // UTF-16 units: the surrogate pair 0xD83D 0xDE00 comes first
+		assert.ok(compareCodePoints(tilde, smile) < 0);
+		assert.ok(compareCodePoints('ab', 'a') > 0);
+		assert.equal(compareCodePoints(smile, smile), 0);
+		const pages: Record<string, Page> = {
+			'': { items: [{ ext_id: 'a' }], next: 'a' },
+			a: { items: [{ ext_id: tilde }], next: tilde },
+			[tilde]: { items: [{ ext_id: smile }] }
+		};
+		assert.deepEqual(ids(await listAllPages('https://reg', '/api/extensions', undefined, served(pages).get)), ['a', tilde, smile]);
+		const { get, asked } = served(pages);
+		assert.deepEqual(ids(await listAllPages('https://reg', '/api/extensions', smile, get)), ['a', tilde, smile]);
+		assert.deepEqual(asked, ['', 'a', tilde]); // until U+1F600 stops no earlier than its page
 	});
 
 	it('with until, reads no page past the one that passes that id', async () => {

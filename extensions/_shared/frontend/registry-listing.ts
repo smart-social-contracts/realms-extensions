@@ -8,6 +8,23 @@
 /** At most this many pages of one listing: a registry whose listing never ends cannot hold up the page that reads it. */
 export const LISTING_PAGES_MAX = 200;
 
+/**
+ * ``a`` against ``b`` by code point, negative, 0 or positive, as the registry (Python) sorts its ids. JavaScript's own
+ * ``<`` compares UTF-16 units, and orders a character past U+FFFF (a surrogate pair) before one from U+E000 to U+FFFF.
+ */
+export function compareCodePoints(a: string, b: string): number {
+	let i = 0;
+	let j = 0;
+	while (i < a.length && j < b.length) {
+		const x = a.codePointAt(i)!;
+		const y = b.codePointAt(j)!;
+		if (x !== y) return x - y;
+		i += x > 0xffff ? 2 : 1;
+		j += y > 0xffff ? 2 : 1;
+	}
+	return (i < a.length ? 1 : 0) - (j < b.length ? 1 : 0); // the one with code points left sorts after
+}
+
 /** A listing that could not be read to its end: it ran past LISTING_PAGES_MAX pages, or went round. */
 export class RegistryListingError extends Error {}
 
@@ -35,13 +52,13 @@ export async function listAllPages<T>(base: string, route: string, until?: strin
 		} catch {
 			throw new RegistryListingError(`${route}: the file registry's next page is named ${JSON.stringify(header)}, no percent-encoded id`);
 		}
-		if (next <= after) {
+		if (compareCodePoints(next, after) <= 0) {
 			throw new RegistryListingError(
 				`${route}: the file registry's next page starts after ${JSON.stringify(next)}, which does not move past ` +
 					`${JSON.stringify(after)}: its listing goes round, and reading stops`
 			);
 		}
-		if (until !== undefined && next >= until) return items;
+		if (until !== undefined && compareCodePoints(next, until) >= 0) return items;
 		after = next;
 	}
 	throw new RegistryListingError(
