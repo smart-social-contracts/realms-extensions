@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-26
+
+### Fixed
+- A bid's price is typed in tokens of the realm's currency and sealed in its base units, the unit the award contracts:
+  "5000" of a currency with 8 decimals seals 5000, no longer 0.00005, and what does not read as a price ("1.000,50",
+  "100 EUR") is refused instead of being sealed as another number.
+- Each revealed bid shows its opened price with the currency, and a bid read before the reveal its sealed price beside
+  what its text says. Awarding a tender or a lot first asks for confirmation, naming the bid, its vendor and the
+  contract's price.
+
 ## [0.6.5] - 2026-12-24
 
 ### Changed
