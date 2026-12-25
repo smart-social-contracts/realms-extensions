@@ -3,6 +3,7 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { mount, unmount } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
+import { operations } from '../../manifest.json';
 import PackageManager from './PackageManager.svelte';
 
 const hexOf = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -70,6 +71,7 @@ async function open({
 	};
 	const LATER = ['install_job', 'package_seal', 'codex_update_rules'];
 	const answer = async (name: string, args: any = {}) => {
+		if (!operations.includes(name)) throw new Error(`the realm refuses '${name}': the manifest does not declare it`);
 		if (earlier && LATER.includes(name)) return { ok: false, error: `unknown operation '${name}'` };
 		if (/^(extension|codex)_install$/.test(name)) return votes ? { ok: true, proposal: 'P-5' } : args.checksum ? { ok: true, job: 'J-1' } : { ok: true };
 		return replies[name]?.(args) ?? { ok: false, error: `unknown operation '${name}'` };
