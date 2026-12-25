@@ -7,13 +7,14 @@ local bare origin (see workflow_harness.py); nothing reaches GitHub.
 import json
 import os
 import re
+import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
 import yaml
 
-from workflow_harness import Workspace
+from workflow_harness import REAL_GIT, Workspace
 
 GITHUB_DIR = Path(__file__).resolve().parents[2]
 RELEASE = "extensions-release.yml"
@@ -227,6 +228,61 @@ def test_a_candidate_version_on_main_is_refused(w):
     w.commit_and_push("a candidate version committed to main by hand")
     main, tags = w.main_sha(), w.tags()
     _refused(w, release(w, "patch"), main, tags, "main holds real versions only")
+
+
+# --- what the build job hands over -------------------------------------------------
+
+
+def capture_runs(w, script):
+    """The screenshot capture (`node <capture script> <changed ids>`, in the workspace) runs this sh script."""
+    node = w.bin / "node"
+    node.write_text("#!/bin/sh\nshift\n" + script + "\n")
+    node.chmod(0o755)
+
+
+def blob(w, ref, path):
+    return subprocess.run([REAL_GIT, "--git-dir", str(w.origin), "cat-file", "blob", f"{ref}:{path}"],
+                          check=True, capture_output=True).stdout
+
+
+def test_screenshots_reach_the_release_commit(w):
+    capture_runs(w, 'for ext; do mkdir -p "extensions/$ext/screenshots"; '
+                    'printf "\\211PNG\\r\\n\\032\\n%s\\0" "$ext" > "extensions/$ext/screenshots/home.png"; done')
+    ok(release(w, "patch"))
+    main = w.main_sha()
+    for ext in "ab":
+        assert blob(w, main, f"extensions/{ext}/screenshots/home.png") == b"\x89PNG\r\n\x1a\n" + ext.encode() + b"\0"
+    assert w.version_at(main, "a") == "1.0.1"
+
+
+@pytest.mark.parametrize("tamper, path", [
+    ('echo "a = 3" >> extensions/a/code.py; git add extensions/a/code.py', "extensions/a/code.py"),
+    ("echo x > .github/scripts/x.sh; git add .github/scripts/x.sh", ".github/scripts/x.sh"),
+    ("mkdir -p extensions/c/screenshots; echo x > extensions/c/screenshots/s.png; git add extensions/c",
+     "extensions/c/screenshots/s.png"),  # c was not bumped
+    ("mkdir -p extensions/a/screenshots; ln -s ../../../.github extensions/a/screenshots/s.png",
+     "extensions/a/screenshots/s.png"),  # not a plain file
+    ("mkdir -p extensions/a/screenshots; echo x > extensions/a/screenshots/s.png; chmod +x extensions/a/screenshots/s.png",
+     "extensions/a/screenshots/s.png"),
+], ids=["code", "outside-extensions", "unbumped-extension", "symlink", "executable"])
+def test_a_release_commit_beyond_the_bumps_is_refused(w, tamper, path):
+    capture_runs(w, tamper)
+    main, tags = w.main_sha(), w.tags()
+    run = release(w, "patch")
+    assert not run.ok and run.failed_step == "Commit and push version bumps", run.output
+    assert f"manifests and screenshots, not: {path}" in run.output, run.output
+    assert w.main_sha() == main and w.tags() == tags, "a refused run changes nothing"
+    assert not run.releases()
+
+
+def test_an_asset_beyond_the_zips_is_refused(w):
+    capture_runs(w, "mkdir -p releases; echo x > releases/install.sh")
+    main, tags = w.main_sha(), w.tags()
+    run = release(w, "patch")
+    assert not run.ok and run.failed_step == "Check the assets the build handed over", run.output
+    assert "> f install.sh" in run.output, run.output
+    assert w.main_sha() == main and w.tags() == tags, "a refused run changes nothing"
+    assert not run.releases()
 
 
 # --- the workflow file -----------------------------------------------------------
