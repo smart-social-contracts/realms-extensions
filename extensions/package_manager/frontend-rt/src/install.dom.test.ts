@@ -21,6 +21,7 @@ const town = packaged('https://raw.githubusercontent.com/org/town/abc', { id: 't
 let target: HTMLElement;
 let page: ReturnType<typeof mount>;
 let ran: [string, any][];
+let jobReads: string[];
 let toasts: [string, string][];
 
 interface World {
@@ -28,16 +29,30 @@ interface World {
 	/** The realm takes a vote on an install: the operation files a proposal instead of running. */
 	votes?: boolean;
 	files?: Record<string, string>;
+	codices?: unknown[];
 	job?: Record<string, unknown>;
+	seal?: Record<string, unknown>;
 	updateRules?: unknown;
+	/** The realm is of release 0.8.2: it takes no address, and knows no `install_job`, `package_seal` or update rules. */
+	earlier?: boolean;
 }
 
-async function open({ permissions = ['all'], votes = false, files = {}, job = { status: 'done', step: 'switch', error: '' }, updateRules = null }: World = {}) {
+async function open({
+	permissions = ['all'],
+	votes = false,
+	files = {},
+	codices = [],
+	job = { status: 'done', step: 'switch', error: '' },
+	seal = { sealed: true, by: 'market-id', reason: '', required: true },
+	updateRules = null,
+	earlier = false,
+}: World = {}) {
 	ran = [];
+	jobReads = [];
 	toasts = [];
 	const served: Record<string, string> = {
 		[`${REGISTRY}/api/extensions`]: JSON.stringify([{ ext_id: 'hello', versions: ['1.0.0'], latest: '1.0.0', manifest: {} }]),
-		[`${REGISTRY}/api/codices`]: '[]',
+		[`${REGISTRY}/api/codices`]: JSON.stringify(codices),
 		...files,
 	};
 	window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as any; // jsdom has none
@@ -49,11 +64,16 @@ async function open({ permissions = ['all'], votes = false, files = {}, job = { 
 		codex_status: () => ({ ok: true, codex: null }),
 		department_list: () => ({ ok: true, departments: [{ id: 'Realm', is_root: true }, { id: 'IT', is_root: false }], next: null }),
 		codex_update_rules: () => (updateRules ? { ok: true, rules: updateRules } : { ok: false }),
-		install_job: ({ job: id }) => ({ ok: true, job: { id, ...job } }),
-		package_seal: () => ({ ok: true, sealed: true, by: 'market-id', reason: '', required: true }),
+		install_job: ({ job: id }) => (jobReads.push(id), id ? { ok: true, job: { id, ...job } } : { ok: false, error: "unknown InstallJob ''" }),
+		package_seal: () => ({ ok: true, ...seal }),
 		proposal_create: () => ({ ok: true, proposal: 'P-6' }),
 	};
-	const answer = async (name: string, args: any = {}) => replies[name]?.(args) ?? (votes ? { ok: true, proposal: 'P-5' } : { ok: true, job: 'J-1' });
+	const LATER = ['install_job', 'package_seal', 'codex_update_rules'];
+	const answer = async (name: string, args: any = {}) => {
+		if (earlier && LATER.includes(name)) return { ok: false, error: `unknown operation '${name}'` };
+		if (/^(extension|codex)_install$/.test(name)) return votes ? { ok: true, proposal: 'P-5' } : args.checksum ? { ok: true, job: 'J-1' } : { ok: true };
+		return replies[name]?.(args) ?? { ok: false, error: `unknown operation '${name}'` };
+	};
 	const ctx = {
 		config: { fileRegistryCanisterId: 'registry-id' },
 		isAuthenticated: true,
@@ -76,12 +96,23 @@ function type(id: string, value: string) {
 	field.value = value;
 	field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
 }
+async function openAddress() {
+	await press(/^Install from an address$/);
+	await vi.waitFor(() => expect(target.querySelector('#install-url')).not.toBeNull());
+}
+/** What the check says of the address, one note after another. */
+const notes = (text: RegExp) => vi.waitFor(() => expect(target.querySelector('[data-testid="address-notes"]')?.textContent).toMatch(text));
 const installed = () => ran.filter(([op]) => op !== 'package_seal');
 const said = (text: RegExp) => vi.waitFor(() => expect(toasts.map(([, t]) => t).join('\n')).toMatch(text));
 
-afterEach(() => {
+function closePage() {
+	if (!target.isConnected) return; // the test closed it
 	unmount(page);
 	target.remove();
+}
+
+afterEach(() => {
+	closePage();
 	vi.unstubAllGlobals();
 });
 
@@ -104,6 +135,7 @@ test('the realm files the proposal of whoever holds the permission when it takes
 	await press(/^Install$/);
 	await said(/^Proposal P-5 filed/);
 	expect(installed()).toEqual([['extension_install', { ...hello.args, extension: 'hello', version: '1.0.0' }]]);
+	expect(jobReads.filter(Boolean)).toEqual([]);
 });
 
 test('whoever does not hold the permission proposes the same install', async () => {
@@ -125,26 +157,26 @@ test('an install that fails after it started says why', async () => {
 
 test('any address installs the same way: a codex is read, its checksum filled in, its seal shown', async () => {
 	await open({ files: town.files });
-	await press(/^Install from an address$/);
-	await vi.waitFor(() => expect(target.querySelector('#install-url')).not.toBeNull());
+	await openAddress();
 	type('install-url', town.args.url);
 	await press(/^Check$/);
-	await vi.waitFor(() => expect(target.querySelector('[data-testid="address-notes"]')?.textContent).toMatch(/Codex town, version 2\.0\.0.*Sealed: market-id/));
+	await notes(/Codex town, version 2\.0\.0.*Sealed: market-id/);
 	expect((target.querySelector('#install-checksum') as HTMLInputElement).value).toBe(town.args.checksum);
 	expect(target.querySelector('#install-department')).toBeNull(); // the codex in force has no update rules
 	(target.querySelector('form') as HTMLFormElement).requestSubmit();
 	await said(/^Installed town 2\.0\.0$/);
-	expect(installed()).toEqual([['codex_install', town.args]]);
+	// The name and the version read here: the realm installs no other package at that address.
+	expect(installed()).toEqual([['codex_install', { ...town.args, codex: 'town', version: '2.0.0' }]]);
 });
 
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
 	await open({ files: hello.files, permissions: ['proposal.create'] });
-	await press(/^Install from an address$/);
+	await openAddress();
 	await vi.waitFor(() => expect(target.querySelector('#install-department')).not.toBeNull());
 	type('install-url', hello.args.url);
 	type('install-checksum', 'sha256:' + '0'.repeat(64));
 	await press(/^Check$/);
-	await vi.waitFor(() => expect(target.querySelector('[data-testid="address-notes"]')?.textContent).toMatch(/its bytes are not the checksum/));
+	await notes(/its bytes are not the checksum/);
 	type('install-checksum', hello.args.checksum);
 	type('install-department', 'IT');
 	await vi.waitFor(() => expect(target.textContent).toContain('A department decides only'));
@@ -152,4 +184,70 @@ test('other bytes than the checksum’s are told before the install, and a depar
 	await said(/^Proposal P-6 filed/);
 	const [[op, filed]] = installed();
 	expect([op, filed.department, filed.action]).toEqual(['proposal_create', 'IT', { op: 'extension_install', args: { ...hello.args, department: 'IT' } }]);
+});
+
+test('a codex that cannot be read here is not said to need no seal; its change list is', async () => {
+	const seal = { sealed: false, by: '', reason: 'nobody vouches for it', required: true };
+	const change = JSON.stringify({ kind: 'realms-gos/legislation-change', format: 1 });
+	const elsewhere = 'https://elsewhere.example/change.json';
+	await open({ files: { [elsewhere]: change }, seal });
+	await openAddress();
+	type('install-kind', 'codex');
+	type('install-url', 'https://unread.example/realms-package.json');
+	type('install-checksum', town.args.checksum);
+	await press(/^Check$/);
+	await notes(/No seal, and this realm requires one, except for a layered codex’s change list: nobody vouches for it\./);
+	type('install-url', elsewhere);
+	type('install-checksum', hexOf(change));
+	await press(/^Check$/);
+	await notes(/The change list of a layered codex\..*No seal: nobody vouches for it\./);
+	type('install-url', town.args.url);
+	type('install-checksum', town.args.checksum);
+	type('install-kind', 'extension');
+	await press(/^Check$/);
+	await notes(/No seal, and this realm requires one: nobody vouches for it\./);
+});
+
+test('a realm of an earlier release installs a codex of the registry by name and version, as before', async () => {
+	const agora = packaged(`${REGISTRY}/ext/agora/1.0.0`, { id: 'agora', version: '1.0.0', kind: 'codex' });
+	await open({ files: { ...hello.files, ...agora.files }, codices: [{ codex_id: 'agora', versions: ['1.0.0'], latest: '1.0.0' }], earlier: true });
+	await vi.waitFor(() => expect([...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Install')).toHaveLength(2));
+	for (const install of [...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Install')) install.click();
+	await said(/Installed Agora/);
+	await said(/Installed Hello/);
+	expect(installed()).toEqual(
+		expect.arrayContaining([
+			['codex_install', { codex: 'agora', version: '1.0.0' }],
+			['extension_install', { extension: 'hello', version: '1.0.0' }],
+		]),
+	);
+	expect(installed()).toHaveLength(2);
+});
+
+test('a realm of an earlier release says it must be updated before it installs from an address', async () => {
+	await open({ earlier: true });
+	await press(/^Install from an address$/);
+	await vi.waitFor(() =>
+		expect(target.querySelector('[data-testid="address-unsupported"]')?.textContent).toMatch(/This realm must be updated before it can install from an address\./),
+	);
+	expect(target.querySelector('#install-url')).toBeNull();
+	await press(/^Close$/);
+	await vi.waitFor(() => expect(target.querySelector('form')).toBeNull());
+});
+
+test('the page asks how an install goes while it is open, and no more once it is closed', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	try {
+		await open({ files: hello.files, job: { status: 'running', step: 'publish_package' } });
+		await press(/^Install$/);
+		await vi.advanceTimersByTimeAsync(7000);
+		const asked = jobReads.filter(Boolean).length;
+		expect(asked).toBeGreaterThan(1);
+		closePage();
+		await vi.advanceTimersByTimeAsync(400_000);
+		expect(jobReads.filter(Boolean)).toHaveLength(asked);
+		expect(toasts).toEqual([]);
+	} finally {
+		vi.useRealTimers();
+	}
 });

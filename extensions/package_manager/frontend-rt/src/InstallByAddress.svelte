@@ -6,6 +6,7 @@
 		fetchPinned,
 		fetchText,
 		hexOf,
+		installsByAddress,
 		isChecksum,
 		isHttps,
 		packageInfo,
@@ -40,6 +41,7 @@
 	let department = $state('');
 	let departments = $state<string[]>([]);
 	let codexDepartments = $state(false);
+	let supported = $state<boolean | null>(null); // null while the realm has not said
 	let checking = $state(false);
 	let note = $state<{ tone: 'good' | 'bad' | 'plain'; text: string }[]>([]);
 	let info = $state<PackageInfo | null>(null);
@@ -49,6 +51,7 @@
 	let mayChoose = $derived(departments.length > 0 && (kind === 'extension' || codexDepartments));
 
 	$effect(() => {
+		void installsByAddress(read).then((answer) => (supported = answer));
 		void departmentsOf(read).then((all) => (departments = all.filter((d) => !d.is_root).map((d) => d.id)));
 		// A codex lets departments decide some of its changes when it has update rules; a realm of an earlier release has none.
 		void read('codex_update_rules').then((reply) => (codexDepartments = !!reply?.rules));
@@ -72,6 +75,7 @@
 		checking = true;
 		forget();
 		const notes: typeof note = [];
+		let isPackage = kind === 'extension' ? true : null; // null: a codex's address may name a layered one's change list
 		const found = isChecksum(checksum) ? await fetchPinned(address, hexOf(checksum), MAX_LIST) : await fetchText(address, MAX_LIST);
 		if (!found.ok) {
 			notes.push({ tone: found.reason === 'unreachable' ? 'plain' : 'bad', text: `Not read here: ${WHY[found.reason]}. The realm checks it when it installs.` });
@@ -81,29 +85,34 @@
 				notes.push({ tone: 'plain', text: 'Checksum filled in from what the address serves now. Compare it with the one its author gives.' });
 			}
 			const files = readPackageList(found.text, address);
-			const manifest = files?.find((file) => file.path === 'manifest.json');
-			if (manifest) {
+			if (files) {
+				isPackage = true;
+				const manifest = files.find((file) => file.path === 'manifest.json')!;
 				const text = await fetchPinned(manifest.url, manifest.sha256, MAX_CODE);
 				info = text.ok ? packageInfo(text.text) : null;
 				if (info) {
 					kind = info.kind;
-					notes.push({ tone: 'good', text: `${info.kind === 'codex' ? 'Codex' : 'Extension'} ${info.name}, version ${info.version}: ${files!.length} files.` });
+					notes.push({ tone: 'good', text: `${info.kind === 'codex' ? 'Codex' : 'Extension'} ${info.name}, version ${info.version}: ${files.length} files.` });
+				} else {
+					notes.push({ tone: 'bad', text: 'A package whose manifest does not say what it is, or cannot be read here.' });
 				}
 			} else if (found.text.includes('realms-gos/legislation-change')) {
+				isPackage = false;
 				kind = 'codex';
 				notes.push({ tone: 'good', text: 'The change list of a layered codex.' });
 			} else {
-				notes.push({ tone: 'bad', text: 'This is not a package’s list, nor a layered codex’s change list.' });
+				notes.push({ tone: 'bad', text: 'This is not a list the realm installs a package from, nor a layered codex’s change list.' });
 			}
 		}
 		if (isChecksum(checksum)) {
 			const seal = await run('package_seal', { url: address, checksum: `sha256:${hexOf(checksum)}` });
 			if (seal?.ok) {
-				const needed = seal.required && !(kind === 'codex' && !info);
+				const refused = seal.required && isPackage !== false;
+				const why = !refused ? '' : isPackage ? ', and this realm requires one' : ', and this realm requires one, except for a layered codex’s change list';
 				notes.push(
 					seal.sealed
 						? { tone: 'good', text: `Sealed: ${seal.by} vouches for this checksum.` }
-						: { tone: needed ? 'bad' : 'plain', text: `No seal${needed ? ', and this realm requires one' : ''}: ${seal.reason}.` },
+						: { tone: refused ? 'bad' : 'plain', text: `No seal${why}: ${seal.reason}.` },
 				);
 			}
 		}
@@ -113,8 +122,10 @@
 
 	function submit(event: Event) {
 		event.preventDefault();
+		// The name and version read here: the realm installs no other package, and voters read them in the proposal.
+		const named = info ? { [kind]: info.name, version: info.version } : {};
 		const by = mayChoose && department ? { department } : {};
-		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...by }, info ? `${info.name} ${info.version}` : '');
+		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...named, ...by }, info ? `${info.name} ${info.version}` : '');
 	}
 
 	const field = 'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100';
@@ -139,51 +150,60 @@
 				An extension or a codex, from any https address. Its checksum fixes exactly what is installed.
 			</p>
 		</div>
-		<div>
-			<label class={label} for="install-url">Address</label>
-			<input id="install-url" class={field} bind:value={url} oninput={forget} placeholder="https://…/realms-package.json" required />
-		</div>
-		<div>
-			<label class={label} for="install-checksum">Checksum</label>
-			<input id="install-checksum" class="{field} font-mono" bind:value={checksum} oninput={forget} placeholder="sha256:…" />
-		</div>
-		<div class="flex flex-wrap gap-4">
-			<div class="flex-1 min-w-40">
-				<label class={label} for="install-kind">What it is</label>
-				<select id="install-kind" class={field} bind:value={kind}>
-					<option value="extension">Extension</option>
-					<option value="codex">Codex</option>
-				</select>
+		{#if supported === false}
+			<p class="text-sm text-gray-700 dark:text-gray-300" data-testid="address-unsupported">
+				This realm must be updated before it can install from an address. Until then, install what the Available tab lists.
+			</p>
+			<div class="flex justify-end">
+				<button type="button" class={button} onclick={onClose}>Close</button>
 			</div>
-			{#if mayChoose}
+		{:else}
+			<div>
+				<label class={label} for="install-url">Address</label>
+				<input id="install-url" class={field} readonly={checking} bind:value={url} oninput={forget} placeholder="https://…/realms-package.json" required />
+			</div>
+			<div>
+				<label class={label} for="install-checksum">Checksum</label>
+				<input id="install-checksum" class="{field} font-mono" readonly={checking} bind:value={checksum} oninput={forget} placeholder="sha256:…" />
+			</div>
+			<div class="flex flex-wrap gap-4">
 				<div class="flex-1 min-w-40">
-					<label class={label} for="install-department">Who decides</label>
-					<select id="install-department" class={field} bind:value={department}>
-						<option value="">The whole realm</option>
-						{#each departments as id (id)}<option value={id}>{id}</option>{/each}
+					<label class={label} for="install-kind">What it is</label>
+					<select id="install-kind" class={field} bind:value={kind}>
+						<option value="extension">Extension</option>
+						<option value="codex">Codex</option>
 					</select>
 				</div>
+				{#if mayChoose}
+					<div class="flex-1 min-w-40">
+						<label class={label} for="install-department">Who decides</label>
+						<select id="install-department" class={field} bind:value={department}>
+							<option value="">The whole realm</option>
+							{#each departments as id (id)}<option value={id}>{id}</option>{/each}
+						</select>
+					</div>
+				{/if}
+			</div>
+			{#if department && mayChoose}
+				<p class="text-xs text-gray-500">A department decides only what the realm lets it: the realm refuses the install otherwise.</p>
 			{/if}
-		</div>
-		{#if department && mayChoose}
-			<p class="text-xs text-gray-500">A department decides only what the realm lets it: the realm refuses the install otherwise.</p>
+			{#if note.length}
+				<ul class="text-sm space-y-1 break-words" data-testid="address-notes">
+					{#each note as line (line.text)}<li class={tones[line.tone]}>{line.text}</li>{/each}
+				</ul>
+			{/if}
+			<p class="text-xs text-gray-500">If one person may decide it, it installs at once. Otherwise this files a proposal to vote on.</p>
+			<div class="flex flex-wrap justify-end gap-3">
+				<button type="button" class={button} onclick={onClose}>Cancel</button>
+				<button type="button" class={button} onclick={check} disabled={!isHttps(address) || checking}>{checking ? 'Checking…' : 'Check'}</button>
+				<button
+					type="submit"
+					disabled={!ready || busy}
+					class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg"
+				>
+					{busy ? 'Installing…' : 'Install'}
+				</button>
+			</div>
 		{/if}
-		{#if note.length}
-			<ul class="text-sm space-y-1 break-words" data-testid="address-notes">
-				{#each note as line (line.text)}<li class={tones[line.tone]}>{line.text}</li>{/each}
-			</ul>
-		{/if}
-		<p class="text-xs text-gray-500">If one person may decide it, it installs at once. Otherwise this files a proposal to vote on.</p>
-		<div class="flex flex-wrap justify-end gap-3">
-			<button type="button" class={button} onclick={onClose}>Cancel</button>
-			<button type="button" class={button} onclick={check} disabled={!isHttps(address) || checking}>{checking ? 'Checking…' : 'Check'}</button>
-			<button
-				type="submit"
-				disabled={!ready || busy}
-				class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg"
-			>
-				{busy ? 'Installing…' : 'Install'}
-			</button>
-		</div>
 	</form>
 </div>

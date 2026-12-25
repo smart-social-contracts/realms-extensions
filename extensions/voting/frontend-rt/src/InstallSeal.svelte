@@ -28,7 +28,12 @@
 	$effect(() => {
 		// An update, because the realm asks the file registry; it changes nothing. A realm of an earlier release has none.
 		void run('package_seal', { url: change.url, checksum: change.checksum }).then((reply) => (seal = reply.ok ? reply : null));
-		if (job) void installOutcome(read, job).then((found) => (outcome = found));
+	});
+	$effect(() => {
+		if (!job) return;
+		const leaving = new AbortController();
+		void installOutcome(read, job, leaving.signal).then((found) => (outcome = found));
+		return () => leaving.abort();
 	});
 </script>
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { codeFiles, fetchText, installOutcome, isChecksum, packageInfo, readPackageList, requestInstall } from './packages.ts';
+import { codeFiles, fetchText, installOutcome, installsByAddress, isChecksum, packageInfo, readPackageList, requestInstall } from './packages.ts';
 
 const HEX = 'a'.repeat(64);
 const listed = (files: unknown[], over = {}) => JSON.stringify({ kind: 'realms-gos/package', format: 1, files, ...over });
@@ -38,6 +38,14 @@ test('anyone else proposes the same install, to the department chosen or to the 
 		['proposal_create', { ...proposal, department: 'it', action: { op: 'extension_install', args: { ...args, department: 'it' } } }],
 		['proposal_create', { ...proposal, action: { op: 'extension_install', args } }],
 	]);
+});
+
+test('a realm of an earlier release does not install by an address: it knows no install_job', async () => {
+	const answers = (reply: unknown) => installsByAddress(async (name) => (name === 'install_job' ? reply : assert.fail(name)));
+	assert.equal(await answers({ ok: false, error: "unknown operation 'install_job'", kind: 'fail' }), false);
+	assert.equal(await answers({ ok: false, error: "unknown InstallJob ''", kind: 'not_found' }), true);
+	assert.equal(await answers({ ok: false, error: 'sign in first', kind: 'sign_in' }), true);
+	assert.equal(await answers(null), null);
 });
 
 test("a package's list gives each file its address beside it", () => {
@@ -89,7 +97,20 @@ test('a checksum may leave out its sha256:', () => {
 });
 
 test('an install is over when its job is, or when it waits for its time', async () => {
-	const steps = [{ status: 'running', step: 'fetch_package' }, { status: 'running', step: 'wait' }];
-	assert.deepEqual(await installOutcome(async () => ({ job: steps.shift() }), 'J-1', 0), { status: 'running', step: 'wait' });
-	assert.equal(await installOutcome(async () => ({ job: { status: 'running', step: 'build' } }), 'J-1', 0, 2), null);
+	const { signal } = new AbortController();
+	const steps = [null, { status: 'running', step: 'fetch_package' }, { status: 'running', step: 'wait' }];
+	assert.deepEqual(await installOutcome(async () => ({ job: steps.shift() }), 'J-1', signal, 0), { status: 'running', step: 'wait' });
+	assert.equal(await installOutcome(async () => ({ job: { status: 'running', step: 'build' } }), 'J-1', signal, 0, 2), null);
+});
+
+test('the job is not asked again once the realm does not tell, or once the page is gone', async () => {
+	let asked = 0;
+	const refusing = async () => (asked++, { ok: false, error: "unknown operation 'install_job'" });
+	assert.equal(await installOutcome(refusing, 'J-1', new AbortController().signal, 0), null);
+	assert.equal(asked, 1);
+	asked = 0;
+	const leaving = new AbortController();
+	const running = async () => (++asked === 3 && leaving.abort(), { ok: true, job: { status: 'running', step: 'build' } });
+	assert.equal(await installOutcome(running, 'J-1', leaving.signal, 0), null);
+	assert.equal(asked, 3);
 });

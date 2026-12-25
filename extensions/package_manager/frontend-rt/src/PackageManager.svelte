@@ -10,6 +10,7 @@
 		PACKAGE_LIST,
 		fetchText,
 		installOutcome,
+		installsByAddress,
 		isHttps,
 		readPackageList,
 		requestInstall,
@@ -21,6 +22,9 @@
 
 	const read: Call = (name, args = {}) => ctx.backend.read(name, args).catch(() => null);
 	const run: Call = (name, args = {}) => ctx.backend.run(name, args);
+
+	const leaving = new AbortController(); // aborted once the page is gone: nobody waits for its installs then
+	$effect(() => () => leaving.abort());
 
 	let narrow = $state(isNarrowViewport());
 	$effect(() => subscribeNarrowViewport((value) => { narrow = value; }));
@@ -456,13 +460,13 @@
 
 	/**
 	 * How the realm is told which package of its file registry to install: by the address and checksum of its list, as any
-	 * other package, or by name and version when the realm cannot fetch it so (a local registry has no https) or the
-	 * package was published before packages had a list.
+	 * other package, or by name and version when the realm cannot fetch it so (a local registry has no https, a realm of an
+	 * earlier release takes no address) or the package was published before packages had a list.
 	 */
 	async function namedInRegistry(entry: CatalogEntry, ver: string): Promise<Record<string, unknown>> {
 		const named = { [entry.kind]: entry.id, version: ver };
 		const url = `${fileRegistryBaseUrlFor(FILE_REGISTRY_ID)}/ext/${entry.id}/${ver}/${PACKAGE_LIST}`;
-		if (!isHttps(url)) return named;
+		if (!isHttps(url) || !(await installsByAddress(read))) return named;
 		const found = await fetchText(url, MAX_LIST);
 		return found.ok && readPackageList(found.text, url) ? { url, checksum: `sha256:${found.sha256}`, ...named } : named;
 	}
@@ -493,7 +497,8 @@
 				return true;
 			}
 			// By an address, the realm installs step by step after its reply.
-			const job = reply.job ? await installOutcome(read, reply.job) : null;
+			const job = reply.job ? await installOutcome(read, reply.job, leaving.signal) : null;
+			if (leaving.signal.aborted) return true;
 			if (job?.status === 'failed') throw new Error(job.error);
 			if (reply.job && job?.status !== 'done') pushToast('info', `${label} is still installing (${reply.job})`);
 			else pushToast('success', `Installed ${label}`);

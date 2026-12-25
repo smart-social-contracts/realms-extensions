@@ -187,6 +187,16 @@ export type Kind = 'extension' | 'codex';
 export type Call = (name: string, args?: Record<string, unknown>) => Promise<any>;
 
 /**
+ * Whether the realm installs a package by an address, or null when it does not answer. One of an earlier release (0.8.2)
+ * does not, and knows no `install_job`: it installs an extension by name and version only, and takes the address of any
+ * codex for a change list's.
+ */
+export async function installsByAddress(read: Call): Promise<boolean | null> {
+	const reply = await read('install_job', { job: '' });
+	return reply ? !String(reply.error ?? '').startsWith('unknown operation') : null;
+}
+
+/**
  * The one button. Whoever holds the permission calls the operation, and the realm says in its reply what it did: it
  * installs at once where one person decides, and otherwise files the `proposal` itself, with the department that votes.
  * Anyone else proposes the same install, to the department chosen or to the whole realm.
@@ -214,10 +224,15 @@ export async function departmentsOf(read: Call): Promise<{ id: string; is_root: 
 	return all;
 }
 
-/** The install job once it has ended or waits for its time, asked every `every` ms; null when it is not over in `tries`. */
-export async function installOutcome(read: Call, job: string, every = 3000, tries = 100): Promise<any | null> {
-	for (let i = 0; i < tries; i++) {
-		const found = (await read('install_job', { job }))?.job;
+/**
+ * The install job once it has ended or waits for its time, asked every `every` ms until `signal` says the page is gone;
+ * null when it is not over in `tries`, or when the realm does not tell (one of an earlier release knows no `install_job`).
+ */
+export async function installOutcome(read: Call, job: string, signal: AbortSignal, every = 3000, tries = 100): Promise<any | null> {
+	for (let i = 0; i < tries && !signal.aborted; i++) {
+		const reply = await read('install_job', { job });
+		if (reply?.ok === false) return null;
+		const found = reply?.job;
 		if (found && (found.status !== 'running' || found.step === 'wait')) return found;
 		await new Promise((resolve) => setTimeout(resolve, every));
 	}
