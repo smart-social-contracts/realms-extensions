@@ -1,4 +1,4 @@
-"""Dry runs of .github/workflows/extensions-release.yml and publish-to-registry.yml.
+"""Dry runs of .github/workflows/extensions-release.yml.
 
 Each test runs the workflow's own steps against a throwaway repository and a
 local bare origin (see workflow_harness.py); nothing reaches GitHub.
@@ -263,29 +263,6 @@ def test_run_scripts_take_inputs_through_env():
     for job in workflow()["jobs"].values():
         for step in job["steps"]:
             assert "${{" not in step.get("run", ""), step["name"]
-
-
-# --- publish-to-registry --------------------------------------------------------
-
-
-def publish(w, extension):
-    return w.run("publish-to-registry.yml", {"extension": extension},
-                 vars={"FILE_REGISTRY_CANISTER_ID": "aaaaa-aa"}, skip=("Configure the publisher identity",))
-
-
-def test_publish_refuses_a_candidate(w):
-    w.write_extension("c", "0.1.1-rc.1")
-    w.commit_and_push("a candidate manifest")
-    run = publish(w, "c")
-    assert not run.ok and run.failed_step == "Publish extensions to registry"
-    assert "c v0.1.1-rc.1 is a release candidate" in run.output
-    assert not run.calls("icp"), "nothing is uploaded"
-
-
-def test_publish_uploads_a_real_version(w):
-    run = ok(publish(w, "a"))
-    icp = "\n".join(run.calls("icp"))
-    assert "store_file" in icp and "publish_namespace" in icp and "ext/a/1.0.0" in icp
 
 
 # --- the real realms CLI (network) ---------------------------------------------

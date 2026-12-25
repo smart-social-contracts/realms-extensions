@@ -7,7 +7,7 @@ order, each in its own clone, as on runners of their own: one job sees another's
 files only through actions/upload-artifact and actions/download-artifact, which
 copy them through a directory of the run. Other steps that `uses:` an action are
 skipped (the clone stands in for actions/checkout). `gh`, `realms`, `pip`, `pipx`,
-`npm`, `npx`, `node` and `icp` are stubs that log their calls; the `gh` stub
+`npm`, `npx` and `node` are stubs that log their calls; the `gh` stub
 records each release it is asked to create and, like GitHub for a draft, makes no
 tag: with --verify-tag it refuses a tag that is not in the bare origin. With
 stubs=False the steps use the real tools (network), for the steps that need the
@@ -80,7 +80,7 @@ fi
 exec "$REAL_GIT" "$@"
 ''',
 }
-LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node", "icp")
+LOGGING_STUBS = ("pip", "pipx", "npm", "npx", "node")
 
 
 class Workspace:
@@ -162,17 +162,16 @@ class Workspace:
 
     # --- a workflow run ------------------------------------------------------
 
-    def run(self, workflow, inputs, job=None, vars=None, skip=("Install dependencies",), only=None, stubs=True):
+    def run(self, workflow, inputs, job=None, skip=("Install dependencies",), only=None, stubs=True):
         """Run the workflow's jobs (job: only that one); only: just the steps of these names."""
         self.runs += 1
         run_dir = self.root / f"run{self.runs}"
         (run_dir / "logs").mkdir(parents=True)
-        return Run(self, self.workflow_dir / workflow, run_dir, inputs, job, vars or {}, skip, only,
-                   stubs).execute()
+        return Run(self, self.workflow_dir / workflow, run_dir, inputs, job, skip, only, stubs).execute()
 
 
 class Run:
-    def __init__(self, workspace, workflow_path, run_dir, inputs, job, vars, skip, only=None, stubs=True):
+    def __init__(self, workspace, workflow_path, run_dir, inputs, job, skip, only=None, stubs=True):
         self.w = workspace
         self.run_dir = run_dir
         self.logs = run_dir / "logs"
@@ -180,7 +179,6 @@ class Run:
         self.ws = None   # the clone of the job running, then of the last job run
         self.sha = None  # the commit the run started on (github.sha)
         self.inputs = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in inputs.items()}
-        self.vars = vars
         self.skip = skip
         self.only = only
         self.stubs = stubs
@@ -210,8 +208,8 @@ class Run:
             return self.needs[parts[1]].get(parts[3], "")
         if parts[0] == "secrets":
             return "secret"
-        if parts[0] == "vars":
-            return self.vars.get(parts[1], "")
+        if parts[0] == "vars":  # no repository variables are set
+            return ""
         if parts[0] == "env":
             return self.global_env.get(parts[1], "")
         raise KeyError(path)

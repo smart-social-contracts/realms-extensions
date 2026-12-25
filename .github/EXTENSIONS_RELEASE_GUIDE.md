@@ -87,9 +87,12 @@ gh workflow run extensions-release.yml -f release_type=final                 # 1
 - **A candidate never goes to production.** Install it on staging only (from a checkout of its tag, or from
   the pre-release's zips once signed),
   and never upload it to the production marketplace or file registry: a registry lists every version it
-  holds, and a realm's package manager offers them all. `publish-to-registry.yml` refuses candidates.
+  holds, and a realm's package manager offers them all. Extensions reach a file registry by hand, with the
+  realms CLI of realms-gos (`realms files publish`, `realms extension publish`; realms-gos
+  docs/deployment/README.md): it publishes the version in the manifest it is given, so publish to production
+  from main or a real version's tag only.
 
-The steps of both workflows run as dry runs in CI (`release-workflow-test.yml`, tests in
+The workflow's steps run as dry runs in CI (`release-workflow-test.yml`, tests in
 `.github/scripts/tests/`), against a throwaway repository: nothing reaches GitHub.
 
 ## What Gets Released
