@@ -35,6 +35,9 @@
     "codex_check_now",
     "codex_revert_fast",
     "proposal_create",
+    "codex_install",
+    "department_list",
+    "department_get",
     "me",
     "realm_info"
   ],

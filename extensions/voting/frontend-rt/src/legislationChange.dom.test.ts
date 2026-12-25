@@ -66,6 +66,8 @@ interface World {
 	sources?: unknown[];
 	/** What ``proposal_get`` says of how the proposal's release stands against the one the realm runs. */
 	releaseChange?: Record<string, unknown> | null;
+	/** What ``package_seal`` answers; none: a realm of an earlier release. */
+	seal?: Record<string, unknown>;
 	/** What shows the change has been read: the report, a failure or a release (none: nothing is shown for the proposal). */
 	ready?: string | null;
 }
@@ -79,7 +81,8 @@ async function open({
 	unreadable = false,
 	sources = [],
 	releaseChange = null,
-	ready = '[data-testid="report"], [data-testid="change-failure"], [data-testid="release-install"]',
+	seal,
+	ready = '[data-testid="report"], [data-testid="change-failure"], [data-testid="release-install"], [data-testid="package-install"]',
 }: World) {
 	fetched = [];
 	reads = [];
@@ -101,11 +104,12 @@ async function open({
 		realm_info: () => ({ ok: true, realm: { timezone: 'Europe/Madrid' } }),
 		codex_status: () =>
 			unreadable ? { ok: false } : { ok: true, codex: running ? { id: RUNNING, chapters: running } : null, sync_sources: sources },
+		install_job: ({ job }) => ({ ok: true, job: { id: job, status: 'done', step: 'switch', installed: 'hello@1.0.0', error: '' } }),
 		legislation_chapter: ({ chapter }) => ({ ok: true, text: chapter === `sha256:${hexOf(OLD_TAX)}` ? OLD_TAX : '' }),
 	};
 	const ctx = {
 		read: async (op: string, args: any) => (reads.push([op, args]), replies[op]?.(args) ?? { ok: false }),
-		run: async () => ({ ok: false }),
+		run: async (op: string, args: any) => (reads.push([op, args]), op === 'package_seal' && seal ? { ok: true, ...seal } : { ok: false }),
 		principal: writable('carla'),
 		locale: writable(locale),
 	};
@@ -343,4 +347,70 @@ test('leaves an install of a codex package as it was', async () => {
 	expect(text('legislation-change')).toBeNull();
 	expect(target.textContent).toContain('agora');
 	expect(target.textContent).toContain('1.2.0');
+});
+
+// ---- a package: an extension, or a single-file codex, by the same address and checksum
+
+const PACKAGE_URL = 'https://registry.example.org/ext/hello/1.0.0/realms-package.json';
+const ENTRY = 'def greet(name):\n    return name\n';
+
+/** The files of a package whose manifest is `manifest`, and the action that installs it. */
+function packaged(op: string, manifest: Record<string, unknown>) {
+	const bytes: Record<string, string> = { 'manifest.json': JSON.stringify(manifest), 'backend/entry.py': ENTRY, 'frontend/dist/index.js': 'x' };
+	const listed = JSON.stringify({
+		kind: 'realms-gos/package',
+		format: 1,
+		files: Object.entries(bytes).map(([path, body]) => ({ path, sha256: hexOf(body), size: body.length })),
+	});
+	const files = Object.fromEntries(Object.entries(bytes).map(([path, body]) => [PACKAGE_URL.replace('realms-package.json', path), body]));
+	return { files: { ...files, [PACKAGE_URL]: listed }, action: { op, args: { url: PACKAGE_URL, checksum: `sha256:${hexOf(listed)}` } } };
+}
+
+const SEALED = { sealed: true, by: 'market-id', reason: '', required: true };
+
+test('shows what an extension package brings, its code and its seal, before the vote', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: proposal(action), files, seal: SEALED });
+	expect(text('package-what')).toBe('Installs the extension hello, version 1.0.0.');
+	expect(text('package-files')).toMatch(/^manifest\.json \d+ bytes Show backend\/entry\.py \d+ bytes Show$/);
+	expect(text('seal')).toBe('The checksum has a seal: market-id, whom this realm trusts, vouches for it.');
+	expect(reads).toContainEqual(['package_seal', action.args]);
+	(target.querySelectorAll('[data-testid="package-files"] button')[1] as HTMLElement).click();
+	await settle();
+	expect(target.querySelector('[data-testid="package-text"]')?.textContent).toBe(ENTRY);
+	expect(text('report')).toBeNull();
+});
+
+test('shows a single-file codex the same way, and that a realm that requires the seal would refuse it', async () => {
+	const { files, action } = packaged('codex_install', { id: 'town', version: '2.0.0', kind: 'codex' });
+	await open({ proposal: proposal(action), files, seal: { sealed: false, by: '', reason: 'nobody vouches', required: true } });
+	expect(text('package-what')).toBe('Installs the codex town, version 2.0.0.');
+	expect(text('seal')).toBe('The checksum has no seal, and this realm requires one: the install would be refused. nobody vouches');
+});
+
+test('shows no code that is not the one the package pins', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: proposal(action), files: { ...files, [PACKAGE_URL.replace('realms-package.json', 'backend/entry.py')]: 'other' } });
+	(target.querySelectorAll('[data-testid="package-files"] button')[1] as HTMLElement).click();
+	await settle();
+	expect(text('package-text')).toBeNull();
+	expect(text('package-files')).toMatch(/The file at the address is not the one the proposal pins/);
+	expect(text('seal')).toBeNull(); // a realm of an earlier release has no package_seal
+});
+
+test('says a layered codex needs no seal, and that a change list is no extension', async () => {
+	const list = JSON.stringify(changeList());
+	const seal = { sealed: false, by: '', reason: 'nobody vouches', required: true };
+	await open({ proposal: proposal(codeAction(list)), files: { [CHANGE_LIST_URL]: list, [REPORT_URL]: REPORT }, seal });
+	expect(text('seal')).toBe('The checksum has no seal, and this install does not need one: nobody vouches');
+	closePage();
+	await open({ proposal: proposal({ ...codeAction(list), op: 'extension_install' }), files: { [CHANGE_LIST_URL]: list } });
+	expect(text('change-failure')).toBe('The package cannot be shown: This is not a package the realm installs.');
+});
+
+test('says how the install went once the vote started it', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: { ...proposal(action, 'executed'), result: { ok: true, job: 'J-4' } } as any, files });
+	expect(text('install-outcome')).toBe('Installed: hello@1.0.0');
+	expect(reads).toContainEqual(['install_job', { job: 'J-4' }]);
 });

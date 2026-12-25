@@ -167,5 +167,19 @@
   "tags_show_tagged": "显示带有标签 {tag} 的提案",
   "tags_searched": "已搜索 {count} 项提案，仍不足一页。",
   "tags_none_searched": "已搜索的 {count} 项提案中没有带这些标签的。",
-  "tags_search_further": "继续搜索"
+  "tags_search_further": "继续搜索",
+  "package_extension": "安装扩展 {name}，版本 {version}。",
+  "package_codex": "安装法典 {name}，版本 {version}。",
+  "package_code": "realm 将运行的代码",
+  "package_show": "显示",
+  "package_hide": "隐藏",
+  "package_others": "其页面和图片，每个都由校验和固定：{count} 个文件。",
+  "package_unreadable": "无法显示该软件包：{reason}",
+  "package_invalid": "这不是 realm 可安装的软件包。",
+  "seal_yes": "该校验和有印章：本 realm 信任的 {by} 为其担保。",
+  "seal_no": "该校验和没有印章，此次安装也不需要：{reason}",
+  "seal_missing": "该校验和没有印章，而本 realm 要求有印章：安装将被拒绝。{reason}",
+  "install_done": "已安装：{installed}",
+  "install_failed": "安装失败：{reason}",
+  "install_waits": "安装正在等待：已就绪，或在 realm 升级后暂停。"
 }

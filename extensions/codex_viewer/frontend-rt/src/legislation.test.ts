@@ -252,7 +252,7 @@ describe('the strings of the page', () => {
 		}
 		// Keys built from a state: t(`job_${status}`), t(`step_${step}`), t(`compliance_${state}`), t(`mark_${mark}`), t(`note_${kind}`).
 		for (const status of ['running', 'paused', 'failed', 'done']) asked.add(`job_${status}`);
-		for (const step of ['fetch_change_list', 'check_change_list', 'fetch_chapters', 'check_sources', 'build', 'confirm', 'switch', 'wait']) asked.add(`step_${step}`);
+		for (const step of ['fetch_change_list', 'check_change_list', 'fetch_chapters', 'check_sources', 'build', 'confirm', 'fetch_package', 'publish_package', 'switch', 'wait']) asked.add(`step_${step}`);
 		for (const state of ['compliant', 'non_compliant', 'unknown']) asked.add(`compliance_${state}`);
 		for (const mark of ['fixed', 'extension', 'overridable']) asked.add(`mark_${mark}`);
 		for (const kind of ['unlisted', 'went_back']) asked.add(`note_${kind}`);

@@ -127,6 +127,24 @@ test('a member without admin rights can propose the install and cannot change th
   expect(await page.evaluate(() => (window as any).navigated)).toEqual(['/extensions/voting/proposals/P-21']);
 });
 
+test('one person who may decide installs the release at once, with no proposal', async ({ page }) => {
+  const base = realm(ADMIN);
+  scenario = {
+    ...base,
+    replies: {
+      ...base.replies,
+      department_list: { ok: true, departments: [{ id: 'Town hall', is_root: true }], next: null },
+      department_get: { ok: true, department: { id: 'Town hall', policy: {} } },
+      codex_install: { ok: true, job: 'J-9' },
+    },
+  };
+  await page.goto(`${url}/extensions/codex_viewer`);
+  await page.getByRole('button', { name: /^Install eu\/es / }).click();
+  await expect.poll(() => asked(page, 'codex_install')).toEqual([{ source: 'eu/es', version: expect.any(String) }]);
+  expect(await asked(page, 'proposal_create')).toEqual([]);
+  expect(JSON.stringify(await notices(page))).toContain('J-9');
+});
+
 test('an admin sets the interval and checks now', async ({ page }) => {
   scenario = realm(ADMIN);
   await page.goto(`${url}/extensions/codex_viewer`);

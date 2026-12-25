@@ -167,5 +167,19 @@
   "tags_show_tagged": "Show the proposals tagged {tag}",
   "tags_searched": "Searched {count} proposals so far and found fewer than a page of them.",
   "tags_none_searched": "None of the {count} proposals searched carries these tags.",
-  "tags_search_further": "Search further"
+  "tags_search_further": "Search further",
+  "package_extension": "Installs the extension {name}, version {version}.",
+  "package_codex": "Installs the codex {name}, version {version}.",
+  "package_code": "The code the realm would run",
+  "package_show": "Show",
+  "package_hide": "Hide",
+  "package_others": "Its pages and pictures, each pinned by its checksum: {count} files.",
+  "package_unreadable": "The package cannot be shown: {reason}",
+  "package_invalid": "This is not a package the realm installs.",
+  "seal_yes": "The checksum has a seal: {by}, whom this realm trusts, vouches for it.",
+  "seal_no": "The checksum has no seal, and this install does not need one: {reason}",
+  "seal_missing": "The checksum has no seal, and this realm requires one: the install would be refused. {reason}",
+  "install_done": "Installed: {installed}",
+  "install_failed": "The install failed: {reason}",
+  "install_waits": "The install waits: it is ready, or paused after an upgrade of the realm."
 }

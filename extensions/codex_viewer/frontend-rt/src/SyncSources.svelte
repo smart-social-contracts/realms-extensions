@@ -8,6 +8,7 @@
 		check,
 		zones,
 		canPropose,
+		atOnce,
 		canConfigure,
 		busy,
 		proposed,
@@ -21,6 +22,8 @@
 		zones: { official: string; local: string };
 		/** Anyone with `proposal.create` may press "Propose install" (§11.4). */
 		canPropose: boolean;
+		/** The caller decides alone: the button installs, with no vote. */
+		atOnce: boolean;
 		/** The admins' `realm.configure`: the interval and "check now". */
 		canConfigure: boolean;
 		busy: boolean;
@@ -74,7 +77,11 @@
 						<button type="button" class="btn" onclick={() => onOpenProposal(proposed[key])}>{t('open_proposal', { proposal: proposed[key] })}</button>
 					{:else if canPropose}
 						<button type="button" class="btn" class:primary={!release.step_back} disabled={busy} onclick={() => onPropose(release, runs)}>
-							{release.step_back ? t('propose_step_back') : t('propose_install')}
+							{#if atOnce}
+								{release.step_back ? t('step_back_title', { ...release }) : t('install_title', { ...release })}
+							{:else}
+								{release.step_back ? t('propose_step_back') : t('propose_install')}
+							{/if}
 						</button>
 					{/if}
 				</p>

@@ -167,5 +167,19 @@
   "tags_show_tagged": "Vorschläge mit dem Schlagwort {tag} anzeigen",
   "tags_searched": "Bisher {count} Vorschläge durchsucht, ohne eine Seite zu füllen.",
   "tags_none_searched": "Keiner der {count} durchsuchten Vorschläge trägt diese Schlagwörter.",
-  "tags_search_further": "Weitersuchen"
+  "tags_search_further": "Weitersuchen",
+  "package_extension": "Installiert die Erweiterung {name}, Version {version}.",
+  "package_codex": "Installiert den Codex {name}, Version {version}.",
+  "package_code": "Der Code, den das Realm ausführen würde",
+  "package_show": "Anzeigen",
+  "package_hide": "Ausblenden",
+  "package_others": "Seine Seiten und Bilder, jeweils durch ihre Prüfsumme festgelegt: {count} Dateien.",
+  "package_unreadable": "Das Paket kann nicht angezeigt werden: {reason}",
+  "package_invalid": "Das ist kein Paket, das das Realm installiert.",
+  "seal_yes": "Die Prüfsumme trägt ein Siegel: {by}, dem dieses Realm vertraut, bürgt für sie.",
+  "seal_no": "Die Prüfsumme trägt kein Siegel, und diese Installation braucht keines: {reason}",
+  "seal_missing": "Die Prüfsumme trägt kein Siegel, und dieses Realm verlangt eines: Die Installation würde abgelehnt. {reason}",
+  "install_done": "Installiert: {installed}",
+  "install_failed": "Die Installation ist fehlgeschlagen: {reason}",
+  "install_waits": "Die Installation wartet: Sie ist bereit oder nach einer Aktualisierung des Realms angehalten."
 }

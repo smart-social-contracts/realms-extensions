@@ -355,8 +355,9 @@
 		if (op === 'codex_install' && 'source' in args && !('manifest' in args)) {
 			return { op, target: 'codex', release: { source: String(args.source), version: String(args.version ?? '') } };
 		}
-		if (op === 'codex_install' && 'checksum' in args) {
-			return { op, target: 'codex', change_list: { url: String(args.url ?? ''), checksum: String(args.checksum) } };
+		// An address and a checksum name a package's list or, for a codex, a layered one's change list, the same way.
+		if (UPGRADE_OPS[op] && 'checksum' in args) {
+			return { op, target: UPGRADE_OPS[op], change_list: { url: String(args.url ?? ''), checksum: String(args.checksum) } };
 		}
 		if (UPGRADE_OPS[op]) {
 			return { op, target: UPGRADE_OPS[op], package_id: args.codex ?? args.extension, version: args.version };
@@ -396,6 +397,8 @@
 			action: p.action ?? null,
 			// How the release an install proposal names stands against the one the realm runs (realms-gos §11.6).
 			release_change: releaseChangeOf(detail?.release_change),
+			// The install an accepted proposal started runs after it, step by step.
+			install_job: String(p.result?.job ?? ''),
 			links: Array.isArray(p.links) ? p.links : [],
 			tags: tagsOf(p),
 			replaced_by: String(p.replaced_by ?? ''),
@@ -1595,6 +1598,9 @@
 								open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
 								{locale}
 								{read}
+								{run}
+								extension={selectedProposalAction.target === 'extension'}
+								job={selectedProposal.install_job}
 								loadMonaco={ctx.ui?.loadMonaco}
 							/>
 						{/key}

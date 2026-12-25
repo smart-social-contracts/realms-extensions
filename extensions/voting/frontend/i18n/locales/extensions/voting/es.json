@@ -167,5 +167,19 @@
   "tags_show_tagged": "Mostrar las propuestas con la etiqueta {tag}",
   "tags_searched": "Se han recorrido {count} propuestas sin llenar una página.",
   "tags_none_searched": "Ninguna de las {count} propuestas recorridas lleva estas etiquetas.",
-  "tags_search_further": "Seguir buscando"
+  "tags_search_further": "Seguir buscando",
+  "package_extension": "Instala la extensión {name}, versión {version}.",
+  "package_codex": "Instala el códice {name}, versión {version}.",
+  "package_code": "El código que el realm ejecutaría",
+  "package_show": "Mostrar",
+  "package_hide": "Ocultar",
+  "package_others": "Sus páginas e imágenes, cada una fijada por su checksum: {count} archivos.",
+  "package_unreadable": "No se puede mostrar el paquete: {reason}",
+  "package_invalid": "Esto no es un paquete que el realm instale.",
+  "seal_yes": "El checksum tiene sello: {by}, en quien este realm confía, responde de él.",
+  "seal_no": "El checksum no tiene sello, y esta instalación no lo necesita: {reason}",
+  "seal_missing": "El checksum no tiene sello y este realm lo exige: la instalación se rechazaría. {reason}",
+  "install_done": "Instalado: {installed}",
+  "install_failed": "La instalación falló: {reason}",
+  "install_waits": "La instalación espera: está lista, o en pausa tras una actualización del realm."
 }

@@ -35,6 +35,8 @@
     "realm_info",
     "codex_status",
     "legislation_chapter",
+    "package_seal",
+    "install_job",
     "federal_vote_propose",
     "federal_vote_finalize",
     "federal_vote_cancel"

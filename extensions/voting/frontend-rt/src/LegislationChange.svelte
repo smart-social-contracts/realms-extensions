@@ -1,5 +1,7 @@
 <script lang="ts">
+	import InstallSeal from './InstallSeal.svelte';
 	import MonacoDiffPane from './MonacoDiffPane.svelte';
+	import PackageInstall from './PackageInstall.svelte';
 	import { t } from './lib/i18n';
 	import {
 		MAX_CHANGE_LIST,
@@ -18,11 +20,13 @@
 		type ReleaseChange,
 		type SyncSourceView,
 	} from './legislationChange';
+	import { readPackageList, type PackageFile } from '../../../_shared/frontend/packages.ts';
 
 	/**
 	 * What an install proposal changes (§7): the change list its action pins, read from its address and checked against
 	 * the checksum, the chapters it sets or removes next to the ones the realm runs, and the analysis report its maker
-	 * attached, which the realm has not checked.
+	 * attached, which the realm has not checked. An address and a checksum can also name a package, of an extension or of a
+	 * single-file codex (PackageInstall).
 	 */
 	let {
 		changeList,
@@ -31,6 +35,9 @@
 		open,
 		locale,
 		read,
+		run,
+		extension = false,
+		job = '',
 		loadMonaco,
 	}: {
 		/** The action's `{url, checksum}`; null for the install of a release. */
@@ -43,11 +50,17 @@
 		open: boolean;
 		locale: string;
 		read: (name: string, args?: Record<string, unknown>) => Promise<any>;
+		run: (name: string, args?: Record<string, unknown>) => Promise<any>;
+		/** Whether the action installs an extension: only a package can. */
+		extension?: boolean;
+		/** The install job the accepted proposal started, or ''. */
+		job?: string;
 		/** The host's `ctx.ui.loadMonaco`. */
 		loadMonaco?: () => Promise<any>;
 	} = $props();
 
 	let list = $state<ChangeList | null>(null);
+	let files = $state<PackageFile[] | null>(null);
 	let failure = $state('');
 	// The codex the realm runs ("" and no chapters when it runs none, or one of the earlier kind); null while unknown.
 	let running = $state<{ id: string; chapters: Record<string, { sha256: string }> } | null>(null);
@@ -84,10 +97,13 @@
 			failure = reason(fetched);
 			return;
 		}
+		files = readPackageList(fetched.text, changeList.url);
+		if (files) return;
 		try {
+			if (extension) throw new Error('not a package');
 			list = readChangeList(fetched.text);
 		} catch {
-			failure = t('change_invalid');
+			failure = t(extension ? 'package_invalid' : 'change_invalid');
 			return;
 		}
 		const status = await read('codex_status', { count: 1 });
@@ -137,7 +153,9 @@
 			</p>
 		{/if}
 	{:else if failure}
-		<p class="text-sm text-red-700" data-testid="change-failure">{t('change_unreadable', { reason: failure })}</p>
+		<p class="text-sm text-red-700" data-testid="change-failure">{t(extension ? 'package_unreadable' : 'change_unreadable', { reason: failure })}</p>
+	{:else if files}
+		<PackageInstall {files} />
 	{:else if !list}
 		<p class="text-sm text-gray-500">{t('change_loading')}</p>
 	{:else}
@@ -229,5 +247,8 @@
 				<pre class="text-xs bg-white border border-gray-200 rounded-lg p-3 mt-2 overflow-x-auto max-h-80 whitespace-pre-wrap text-gray-700" data-testid="report-text">{report.text}</pre>
 			{/if}
 		</div>
+	{/if}
+	{#if changeList}
+		<InstallSeal change={changeList} isPackage={extension || !!files} {job} {read} {run} />
 	{/if}
 </div>
