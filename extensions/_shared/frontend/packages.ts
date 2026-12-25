@@ -111,7 +111,8 @@ export async function fetchText(
 	const found = await sha256Hex(bytes);
 	if (sha256 && found !== sha256) return { ok: false, reason: 'wrong_bytes' };
 	try {
-		return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), sha256: found };
+		// `ignoreBOM` keeps a byte order mark in the text, as the realm does: it takes such a file for no JSON.
+		return { ok: true, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256: found };
 	} catch {
 		return { ok: false, reason: 'not_text' };
 	}
@@ -126,7 +127,16 @@ export interface PackageFile {
 	size: number;
 }
 
-/** The files a package's list in `text`, read from `url`, gives, or null when it is not one. */
+const MAX_FILES = 300;
+
+/** Whether `path` can name a file of a package: no empty part, none of dots only (`..`), no character an address escapes. */
+const isPath = (path: unknown): path is string =>
+	isText(path) && path.split('/').every((part) => /^[\w.@+-]+$/.test(part) && !/^\.+$/.test(part));
+
+/**
+ * The files a package's list in `text`, read from `url`, gives, or null when it is not one. It refuses what the realm
+ * does (core/packages.py, parse), so that nobody votes on a package that could only fail.
+ */
 export function readPackageList(text: string, url: string): PackageFile[] | null {
 	let data: any;
 	try {
@@ -136,13 +146,15 @@ export function readPackageList(text: string, url: string): PackageFile[] | null
 		return null;
 	}
 	if (data?.kind !== 'realms-gos/package' || data.format !== 1 || !Array.isArray(data.files)) return null;
+	const listed: any[] = data.files;
+	const paths = new Set(listed.map((file) => file?.path));
+	if (/"size"\s*:\s*-?\d+[.eE]/.test(text)) return null; // the realm takes 412.0 for no size, `JSON.parse` for 412
+	if (listed.length > MAX_FILES || paths.size !== listed.length || !paths.has('manifest.json')) return null;
+	const sound = (file: any) =>
+		isPath(file?.path) && isText(file.sha256) && HEX_64.test(file.sha256) && Number.isInteger(file.size) && file.size >= 0;
+	if (!listed.every(sound)) return null;
 	const folder = url.split('?')[0].replace(/\/[^/]*$/, '');
-	return data.files.map((file: any) => ({
-		path: String(file?.path),
-		url: `${folder}/${file?.path}`,
-		sha256: String(file?.sha256),
-		size: Number(file?.size) || 0,
-	}));
+	return listed.map(({ path, sha256, size }) => ({ path, url: `${folder}/${path}`, sha256, size }));
 }
 
 /** The files with code or its manifest, which the realm runs and a voter reads first. */
@@ -155,15 +167,17 @@ export interface PackageInfo {
 	version: string;
 }
 
-/** What the manifest in `text` says the package is, or null when it is not JSON. */
+/**
+ * What the manifest in `text` says the package is, or null when it names none the realm installs. Its name is the realm's,
+ * `id or name` (api/installs.py, manifest_of): an empty id is no id.
+ */
 export function packageInfo(text: string): PackageInfo | null {
 	try {
 		const manifest = JSON.parse(text);
-		return {
-			kind: manifest.kind === 'codex' ? 'codex' : 'extension',
-			name: String(manifest.id ?? manifest.name ?? ''),
-			version: String(manifest.version ?? ''),
-		};
+		const given = (value: unknown): value is string => isText(value) && value !== '';
+		const name = given(manifest.id) ? manifest.id : manifest.name;
+		if (!given(name) || !given(manifest.version)) return null;
+		return { kind: manifest.kind === 'codex' ? 'codex' : 'extension', name, version: manifest.version };
 	} catch {
 		return null;
 	}
