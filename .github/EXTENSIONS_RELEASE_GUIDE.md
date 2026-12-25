@@ -18,9 +18,26 @@ Manual dispatch only (no automatic triggers):
 1. **Discovers all extensions** - Automatically finds all directories with `manifest.json`
 2. **Bumps versions** - Updates version in each extension's manifest
 3. **Packages extensions** - Creates `.zip` files using realms CLI
-4. **Creates tags** - Tags each extension: `{extension-name}-v{version}`
-5. **Creates releases** - Individual GitHub releases for each extension
+4. **Creates tags** - Tags each extension: `{extension-name}-v{version}`, and the release: `vX.Y.Z`
+5. **Creates a draft release** - One GitHub release `vX.Y.Z` with every extension's zip and `checksums.txt`,
+   left as a **draft** until it is signed (below)
 6. **Generates summary** - Pretty table of all released extensions
+
+The build (steps 1 to 3, with pip, npm and the realms CLI) runs in a job with a read-only token. A second job,
+the only one that may write, commits the version bumps, pushes the tags and creates the draft from the build
+job's files.
+
+### Signing and publishing
+
+A draft is not public: its zips cannot be downloaded without access to the repository. The user signs
+`checksums.txt` with the release key, which publishes the draft:
+
+```bash
+scripts/sign-release.sh smart-social-contracts/realms-extensions v1.0.4   # in smart-social-contracts/.github
+```
+
+Publishing runs `release-verify.yml`: the signature must be the release key's and every asset must match
+`checksums.txt`, or the release goes back to draft.
 
 ## Usage
 
@@ -61,11 +78,14 @@ gh workflow run extensions-release.yml -f release_type=final                 # 1
 - **rc** bumps every extension changed since the last real release to `X.Y.Z-rc.N` (N counts up per
   `X.Y.Z`) and commits that **off main**: only the tags (`<ext>-vX.Y.Z-rc.N`) are pushed, so main, and
   every realms-gos pin of it, keeps real versions. The GitHub release `vX.Y.Z-rc.N` is a **pre-release**,
-  never Latest, titled and marked "staging only". No screenshots are captured for a candidate.
+  never Latest, titled and marked "staging only", and a draft until signed like any release; its tag is
+  pushed at once. No screenshots are captured for a candidate.
 - **final** releases exactly the latest candidate run: it refuses if anything under `extensions/` changed
   on main since that candidate (other than the version fields), or if a changed extension has no
   candidate. Then it works like a patch release, with the candidates' versions instead of new bumps.
-- **A candidate never goes to production.** Install it on staging only (from the pre-release's zips),
+  It reads the candidate's tags only, so it works whether the candidate's release is signed or still a draft.
+- **A candidate never goes to production.** Install it on staging only (from a checkout of its tag, or from
+  the pre-release's zips once signed),
   and never upload it to the production marketplace or file registry: a registry lists every version it
   holds, and a realm's package manager offers them all. `publish-to-registry.yml` refuses candidates.
 
@@ -110,9 +130,9 @@ member_dashboard-v1.0.1
 
 ### GitHub Releases
 
-Each extension gets a separate release:
-- **Title:** `{Extension Name} v{version}`
-- **Assets:** `{extension}.zip`
+One release per run, a draft until signed:
+- **Title:** `Extensions Release vX.Y.Z`
+- **Assets:** every `{extension}.zip`, and `checksums.txt` (then `checksums.txt.asc`, the signature)
 - **Installation instructions** in release notes
 
 ### Example Release Notes

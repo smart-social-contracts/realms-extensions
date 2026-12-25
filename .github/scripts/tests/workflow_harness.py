@@ -2,12 +2,16 @@
 
 The steps come from the workflow file itself. They run with `bash -e`, as on a
 runner, in a clone of a throwaway repository whose `origin` is a local bare
-repository, so pushes land there and nothing reaches GitHub. Steps that `uses:`
-an action are skipped (the clone stands in for actions/checkout). `gh`, `realms`,
-`pip`, `pipx`, `npm`, `npx`, `node` and `icp` are stubs that log their calls; the `gh`
-stub creates a release's tag in the bare origin like GitHub does (at --target,
-else at main). With stubs=False the steps use the real tools (network), for the
-steps that need the real realms CLI.
+repository, so pushes land there and nothing reaches GitHub. The jobs run in file
+order, each in its own clone, as on runners of their own: one job sees another's
+files only through actions/upload-artifact and actions/download-artifact, which
+copy them through a directory of the run. Other steps that `uses:` an action are
+skipped (the clone stands in for actions/checkout). `gh`, `realms`, `pip`, `pipx`,
+`npm`, `npx`, `node` and `icp` are stubs that log their calls; the `gh` stub
+records each release it is asked to create and, like GitHub for a draft, makes no
+tag: with --verify-tag it refuses a tag that is not in the bare origin. With
+stubs=False the steps use the real tools (network), for the steps that need the
+real realms CLI.
 """
 
 import json
@@ -23,7 +27,7 @@ REPO = "smart-social-contracts/realms-extensions"
 REAL_GIT = shutil.which("git")
 
 _EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}", re.S)
-_CONTEXT = re.compile(r"\b(?:github|steps|secrets|vars|env|inputs)(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
+_CONTEXT = re.compile(r"\b(?:github|steps|needs|secrets|vars|env|inputs)(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
 
 
 def git(cwd, *args, env=None):
@@ -36,19 +40,26 @@ def git(cwd, *args, env=None):
 
 STUBS = {
     "gh": r'''#!/usr/bin/env python3
-import json, os, subprocess, sys, zipfile
+import hashlib, itertools, json, os, subprocess, sys, zipfile
 args = sys.argv[1:]
 record = {"argv": args}
 if args[:2] == ["release", "create"]:
     tag = args[2]
+    if "--verify-tag" in args and subprocess.run(
+            [os.environ["REAL_GIT"], "--git-dir", os.environ["STUB_ORIGIN"], "rev-parse", "-q", "--verify",
+             f"refs/tags/{tag}"], capture_output=True).returncode:
+        sys.exit(f"tag {tag} doesn't exist in the repo")
     record["notes"] = open(args[args.index("--notes-file") + 1]).read()
-    record["assets"] = {}
-    for a in args[3:]:
+    record["assets"] = {}  # each zip: the version in its manifest
+    record["files"] = {}   # each attached file: its sha256
+    for a in itertools.takewhile(lambda a: not a.startswith("--"), args[3:]):
+        name = os.path.basename(a)
+        record["files"][name] = hashlib.sha256(open(a, "rb").read()).hexdigest()
+        if name == "checksums.txt":
+            record["checksums"] = open(a).read()
         if a.endswith(".zip"):
             with zipfile.ZipFile(a) as z:
-                record["assets"][os.path.basename(a)] = json.loads(z.read("manifest.json"))["version"]
-    target = args[args.index("--target") + 1] if "--target" in args else "refs/heads/main"
-    subprocess.run([os.environ["REAL_GIT"], "--git-dir", os.environ["STUB_ORIGIN"], "tag", tag, target], check=True)
+                record["assets"][name] = json.loads(z.read("manifest.json"))["version"]
 with open(os.path.join(os.environ["STUB_LOG"], "gh.jsonl"), "a") as f:
     f.write(json.dumps(record) + "\n")
 ''',
@@ -152,33 +163,35 @@ class Workspace:
     # --- a workflow run ------------------------------------------------------
 
     def run(self, workflow, inputs, job=None, vars=None, skip=("Install dependencies",), only=None, stubs=True):
-        """Run the workflow's steps in a fresh clone; only: just the steps of these names."""
+        """Run the workflow's jobs (job: only that one); only: just the steps of these names."""
         self.runs += 1
         run_dir = self.root / f"run{self.runs}"
-        ws, logs = run_dir / "ws", run_dir / "logs"
-        logs.mkdir(parents=True)
-        git(self.root, "clone", "-q", str(self.origin), str(ws))
-        return Run(self, self.workflow_dir / workflow, ws, logs, inputs, job, vars or {}, skip, only,
+        (run_dir / "logs").mkdir(parents=True)
+        return Run(self, self.workflow_dir / workflow, run_dir, inputs, job, vars or {}, skip, only,
                    stubs).execute()
 
 
 class Run:
-    def __init__(self, workspace, workflow_path, ws, logs, inputs, job, vars, skip, only=None, stubs=True):
+    def __init__(self, workspace, workflow_path, run_dir, inputs, job, vars, skip, only=None, stubs=True):
         self.w = workspace
-        self.ws, self.logs = ws, logs
+        self.run_dir = run_dir
+        self.logs = run_dir / "logs"
+        self.artifacts = run_dir / "artifacts"
+        self.ws = None   # the clone of the job running, then of the last job run
+        self.sha = None  # the commit the run started on (github.sha)
         self.inputs = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in inputs.items()}
         self.vars = vars
         self.skip = skip
         self.only = only
         self.stubs = stubs
-        self.outputs = {}
+        self.outputs = {}  # the steps' outputs, of the job running
+        self.needs = {}    # the outputs of each job run
         self.global_env = {}
         self.ran, self.skipped = [], []
         self.failed_step = None
         self.output = ""
         doc = yaml.safe_load(Path(workflow_path).read_text())
-        jobs = doc["jobs"]
-        self.steps = jobs[job or next(iter(jobs))]["steps"]
+        self.jobs = {job: doc["jobs"][job]} if job else doc["jobs"]
         self.workflow_env = doc.get("env", {}) or {}
 
     def resolve(self, path):
@@ -193,6 +206,8 @@ class Run:
             return self.sha
         if parts[0] == "steps" and parts[2] == "outputs":
             return self.outputs.get(parts[1], {}).get(parts[3], "")
+        if parts[0] == "needs" and parts[2] == "outputs":
+            return self.needs[parts[1]].get(parts[3], "")
         if parts[0] == "secrets":
             return "secret"
         if parts[0] == "vars":
@@ -220,32 +235,52 @@ class Run:
         return value not in ("", "false", "0")
 
     def execute(self):
-        self.sha = git(self.ws, "rev-parse", "HEAD")
-        for k, v in self.workflow_env.items():
-            self.global_env[k] = self.substitute(v)
+        for job_id, job in self.jobs.items():
+            self.ws = self.run_dir / job_id
+            git(self.run_dir, "clone", "-q", str(self.w.origin), str(self.ws))
+            if self.sha is None:
+                self.sha = git(self.ws, "rev-parse", "HEAD")
+                for k, v in self.workflow_env.items():
+                    self.global_env[k] = self.substitute(v)
+            # Every job checks out the commit the run started on, as actions/checkout does.
+            git(self.ws, "reset", "-q", "--hard", self.sha)
+            self.outputs = {}
+            self.run_steps(job_id, job["steps"])
+            if not self.ok:
+                break
+            self.needs[job_id] = {k: self.substitute(v) for k, v in (job.get("outputs") or {}).items()}
+        return self
+
+    def run_steps(self, job_id, steps):
         env_base = dict(os.environ)
         env_base.update(self.global_env)
         env_base.update(
             PATH=f"{self.w.bin}:{os.environ['PATH']}" if self.stubs else os.environ["PATH"],
             REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs),
             STUB_ORIGIN=str(self.w.origin), GITHUB_WORKSPACE=str(self.ws),
+            GITHUB_REPOSITORY=REPO, GITHUB_SHA=self.sha,
             GITHUB_STEP_SUMMARY=str(self.logs / "summary.md"),
             GIT_AUTHOR_NAME="runner", GIT_AUTHOR_EMAIL="runner@example.com",
             GIT_COMMITTER_NAME="runner", GIT_COMMITTER_EMAIL="runner@example.com",
         )
-        for i, step in enumerate(self.steps):
+        for i, step in enumerate(steps):
             name = step.get("name", f"step {i}")
-            if "uses" in step or name in self.skip or (self.only is not None and name not in self.only):
+            if name in self.skip or (self.only is not None and name not in self.only):
                 continue
             if not self.condition(step.get("if")):
                 self.skipped.append(name)
                 continue
-            out_file = self.logs / f"output-{i}"
+            if "uses" in step:
+                if not self.use(step):
+                    self.failed_step = name
+                    break
+                continue
+            out_file = self.logs / f"output-{job_id}-{i}"
             out_file.touch()
             env = dict(env_base, GITHUB_OUTPUT=str(out_file))
             for k, v in (step.get("env") or {}).items():
                 env[k] = self.substitute(v)
-            script = self.logs / f"step-{i}.sh"
+            script = self.logs / f"step-{job_id}-{i}.sh"
             script.write_text(self.substitute(step["run"]))
             proc = subprocess.run(["bash", "-e", str(script)], cwd=self.ws, env=env,
                                   capture_output=True, text=True)
@@ -256,7 +291,33 @@ class Run:
             if proc.returncode != 0 and not step.get("continue-on-error"):
                 self.failed_step = name
                 break
-        return self
+
+    def use(self, step):
+        """An action step: the artifact actions copy files; the others are stood in for. False if it fails."""
+        action = step["uses"].split("@")[0]
+        if action not in ("actions/upload-artifact", "actions/download-artifact"):
+            return True
+        params = {k: self.substitute(v) for k, v in (step.get("with") or {}).items()}
+        if action == "actions/upload-artifact":
+            return self.upload(params)
+        shutil.copytree(self.artifacts / params["name"], self.ws / params.get("path", "."), dirs_exist_ok=True)
+        return True
+
+    def upload(self, params):
+        """Keep each file of `path` at its path in the workspace, as GitHub does when the paths' common
+        ancestor is the workspace root."""
+        store = self.artifacts / params["name"]
+        for pattern in params["path"].split():
+            found = list(self.ws.glob(pattern.rstrip("/")))
+            if not found and params.get("if-no-files-found") == "error":
+                self.output += f"\nupload-artifact: no files found for {pattern}"
+                return False
+            for path in found:
+                for f in [path] if path.is_file() else [p for p in path.rglob("*") if p.is_file()]:
+                    dest = store / f.relative_to(self.ws)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dest)
+        return True
 
     @property
     def ok(self):

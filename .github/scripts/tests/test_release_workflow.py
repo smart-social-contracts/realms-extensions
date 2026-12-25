@@ -6,10 +6,12 @@ local bare origin (see workflow_harness.py); nothing reaches GitHub.
 
 import json
 import os
+import re
 import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 from workflow_harness import Workspace
 
@@ -41,6 +43,16 @@ def ok(run):
     return run
 
 
+def drafted(rel):
+    """A draft on a tag already pushed, whose checksums.txt lists every other asset with its sha256."""
+    assert "--draft" in rel["argv"] and "--verify-tag" in rel["argv"]
+    files = dict(rel["files"])
+    del files["checksums.txt"]
+    lines = [line.split() for line in rel["checksums"].splitlines() if line and not line.startswith("#")]
+    assert {name: digest for digest, name in lines} == files
+    return rel
+
+
 # --- patch / minor / major ----------------------------------------------------
 
 
@@ -54,10 +66,12 @@ def test_patch_release(w):
     assert {"a-v1.0.1", "b-v2.0.1"} <= w.tags()
     assert w.tag_commit("a-v1.0.1") == main
     [rel] = run.releases()
+    drafted(rel)
     assert rel["argv"][2] == "v1.0.1"
     assert "--prerelease" not in rel["argv"]
     assert "Extensions Release v1.0.1" in rel["argv"]
     assert rel["assets"] == {"a.zip": "1.0.1", "b.zip": "2.0.1", "c.zip": "0.1.0"}
+    assert set(rel["files"]) == {"a.zip", "b.zip", "c.zip", "checksums.txt"}
     assert w.tag_commit("v1.0.1") == main
     assert run.calls("npm"), "the screenshot step runs for a real release"
 
@@ -87,6 +101,7 @@ def test_candidate_never_touches_main(w):
     assert not {"a-v1.0.1", "b-v2.0.1", "v1.0.1"} & w.tags(), "no real version is made"
 
     [rel] = run.releases()
+    drafted(rel)
     argv = rel["argv"]
     assert argv[2] == "v1.0.1-rc.1"
     assert "--prerelease" in argv and "--latest=false" in argv
@@ -128,6 +143,7 @@ def test_candidate_without_github_release(w):
 
 
 def test_final_releases_the_candidate(w):
+    # The candidate's release stays a draft here (nothing signs it): a final reads only the tags.
     ok(release(w, "rc"))
     candidate = w.tag_commit("a-v1.0.1-rc.1")
     before = w.main_sha()
@@ -141,6 +157,7 @@ def test_final_releases_the_candidate(w):
     for ext in "abc":
         assert w.show(main, f"extensions/{ext}/code.py") == w.show(candidate, f"extensions/{ext}/code.py")
     [rel] = run.releases()
+    drafted(rel)
     assert rel["argv"][2] == "v1.0.1"
     assert "--prerelease" not in rel["argv"]
     assert "Final of release candidate v1.0.1-rc.1" in rel["notes"]
@@ -212,6 +229,42 @@ def test_a_candidate_version_on_main_is_refused(w):
     _refused(w, release(w, "patch"), main, tags, "main holds real versions only")
 
 
+# --- the workflow file -----------------------------------------------------------
+
+
+def workflow():
+    return yaml.safe_load((GITHUB_DIR / "workflows" / RELEASE).read_text())
+
+
+def test_only_the_release_job_may_write():
+    doc = workflow()
+    assert doc["permissions"] == {"contents": "read"}
+    assert {job: spec["permissions"] for job, spec in doc["jobs"].items()} == {
+        "build": {"contents": "read"}, "release": {"contents": "write"}}
+
+
+def test_the_release_job_builds_nothing():
+    """It commits and attaches the build job's files: no package manager, interpreter or packaging runs in it."""
+    steps = workflow()["jobs"]["release"]["steps"]
+    assert [step["uses"].split("@")[0] for step in steps if "uses" in step] == [
+        "actions/checkout", "actions/download-artifact"]
+    scripts = "\n".join(step.get("run", "") for step in steps)
+    assert not re.search(r"\b(pip|pipx|npm|npx|node|python3?|realms extension package)\b", scripts)
+
+
+def test_every_action_is_pinned_by_commit():
+    for job in workflow()["jobs"].values():
+        for step in job["steps"]:
+            if "uses" in step:
+                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+
+
+def test_run_scripts_take_inputs_through_env():
+    for job in workflow()["jobs"].values():
+        for step in job["steps"]:
+            assert "${{" not in step.get("run", ""), step["name"]
+
+
 # --- publish-to-registry --------------------------------------------------------
 
 
@@ -247,7 +300,7 @@ def test_install_and_package_with_the_real_realms_cli(tmp_path):
     """The steps the stubs stand in for, for real, on this repository's extensions."""
     repo = GITHUB_DIR.parent
     w = Workspace(tmp_path, GITHUB_DIR / "workflows", source=repo)
-    run = ok(w.run(RELEASE, {"release_type": "rc"}, skip=(), only=REAL_CLI_STEPS, stubs=False))
+    run = ok(w.run(RELEASE, {"release_type": "rc"}, job="build", skip=(), only=REAL_CLI_STEPS, stubs=False))
     assert run.ran == list(REAL_CLI_STEPS)
 
     extensions = sorted(p.parent.name for p in (run.ws / "extensions").glob("*/manifest.json"))

@@ -38,29 +38,44 @@ on:
         required: false
         type: string
 
+# Every release this makes, candidates included, is a draft with checksums.txt over its assets. The user signs that
+# file with the release key (smart-social-contracts/.github scripts/sign-release.sh), which publishes the draft;
+# release-verify.yml then checks the signature and every asset.
+#
+# The build job runs pip, npm and the realms CLI with a read-only token. Only the release job may write (the version
+# commit, the tags, the draft), and it builds nothing: it commits and attaches what the build job handed over.
+permissions:
+  contents: read
+
 env:
   DOMINION_FRONTEND_URL: https://gzya5-jyaaa-aaaac-qai5a-cai.icp0.io
   RELEASE_TYPE: ${{ github.event.inputs.release_type }}
   RC_BUMP: ${{ github.event.inputs.rc_bump || 'patch' }}
 
 jobs:
-  release:
+  build:
     # Not ubuntu-latest: that is 26.04 now, where Playwright 1.52 cannot install chromium
     # (the screenshot step). Playwright 1.61 or newer supports 26.04.
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      packages: read
-    
+      contents: read
+    outputs:
+      extensions: ${{ steps.discover.outputs.extensions }}
+      changed_count: ${{ steps.bump_versions.outputs.changed_count }}
+      unchanged_count: ${{ steps.bump_versions.outputs.unchanged_count }}
+      release_tag: ${{ steps.bump_versions.outputs.release_tag }}
+      candidate_commit: ${{ steps.bump_versions.outputs.candidate_commit }}
+      candidate_tag: ${{ steps.bump_versions.outputs.candidate_tag }}
+
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
         fetch-depth: 0
-        token: ${{ secrets.GITHUB_TOKEN }}
-      
+        persist-credentials: false
+
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       with:
         python-version: '3.11'
         
@@ -83,10 +98,9 @@ jobs:
         
     - name: Bump versions
       id: bump_versions
+      env:
+        EXTENSIONS: ${{ steps.discover.outputs.extensions }}
       run: |
-        git config --local user.email "action@github.com"
-        git config --local user.name "GitHub Action"
-        
         echo "# Version Bumps" > version_summary.txt
         echo "" >> version_summary.txt
         echo "## Changed Extensions" >> version_summary.txt
@@ -104,7 +118,6 @@ jobs:
           COMPARE_REF="$LAST_RELEASE"
         fi
         
-        EXTENSIONS='${{ steps.discover.outputs.extensions }}'
         CHANGED_COUNT=0
         UNCHANGED_COUNT=0
         
@@ -263,11 +276,11 @@ jobs:
         pip install -e cli/
         
     - name: Package extensions
+      env:
+        EXTENSIONS: ${{ steps.discover.outputs.extensions }}
       run: |
         mkdir -p releases
-        
-        EXTENSIONS='${{ steps.discover.outputs.extensions }}'
-        
+
         for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
           echo "Packaging $extension..."
           cd .realms
@@ -275,16 +288,64 @@ jobs:
           mv "${extension}.zip" "../releases/${extension}.zip"
           cd ..
         done
-        
+
         echo "Packaged extensions:"
         ls -lh releases/
-        
+
+    - name: Hand over the release commit
+      run: |
+        # Stage screenshot assets and manifest screenshots arrays for changed extensions.
+        while IFS='|' read -r ext old_ver new_ver status; do
+          if [[ "$ext" == \#* ]]; then continue; fi
+          if [ "$status" = "changed" ]; then
+            if [ -d "extensions/$ext/screenshots" ]; then
+              git add "extensions/$ext/screenshots/"
+            fi
+            if [ -f "extensions/$ext/manifest.json" ]; then
+              git add "extensions/$ext/manifest.json"
+            fi
+          fi
+        done < version_changes.txt
+
+        # The release job commits exactly what is staged here, the files the zips were packaged from.
+        git diff --cached --binary > release-commit.patch
+
+    # Paths kept as they are in this workspace (their common ancestor is its root), so the release job finds them
+    # where the build left them.
+    - name: Upload the release files
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: release-files
+        if-no-files-found: error
+        path: |
+          releases/
+          version_changes.txt
+          version_summary.txt
+          release-commit.patch
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        fetch-depth: 0
+
+    - name: Download the release files
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: release-files
+
     - name: Commit and push version bumps
       id: commit
+      env:
+        CHANGED_COUNT: ${{ needs.build.outputs.changed_count }}
+        EXTENSIONS: ${{ needs.build.outputs.extensions }}
       run: |
-        CHANGED_COUNT="${{ steps.bump_versions.outputs.changed_count }}"
-        UNCHANGED_COUNT="${{ steps.bump_versions.outputs.unchanged_count }}"
-        
         # Check if there are any changes to commit
         if [ "$CHANGED_COUNT" -eq 0 ]; then
           echo "⚠️  No extensions were changed. Skipping commit."
@@ -292,18 +353,10 @@ jobs:
         else
           echo "✅ $CHANGED_COUNT extension(s) changed. Creating commit..."
 
-          # Stage screenshot assets and manifest screenshots arrays for changed extensions.
-          while IFS='|' read -r ext old_ver new_ver status; do
-            if [[ "$ext" == \#* ]]; then continue; fi
-            if [ "$status" = "changed" ]; then
-              if [ -d "extensions/$ext/screenshots" ]; then
-                git add "extensions/$ext/screenshots/"
-              fi
-              if [ -f "extensions/$ext/manifest.json" ]; then
-                git add "extensions/$ext/manifest.json"
-              fi
-            fi
-          done < version_changes.txt
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          # The version bumps and screenshots, staged as the build job handed them over
+          git apply --index release-commit.patch
 
           if [ "$RELEASE_TYPE" = "rc" ]; then
             # A candidate never goes to main: commit it off main (detached HEAD) and
@@ -334,15 +387,13 @@ jobs:
             exit 0
           fi
           
-          COMMIT_MSG="release: Bump $CHANGED_COUNT extension(s) to ${{ github.event.inputs.release_type }} version
-          
+          COMMIT_MSG="release: Bump $CHANGED_COUNT extension(s) to ${RELEASE_TYPE} version
+
           $(cat version_summary.txt)"
-          
+
           git commit -m "$COMMIT_MSG"
-          
+
           # Create tags for changed extensions only
-          EXTENSIONS='${{ steps.discover.outputs.extensions }}'
-          
           for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
             if [ -f "extensions/$extension/manifest.json" ]; then
               CURRENT_VERSION=$(jq -r '.version' "extensions/$extension/manifest.json")
@@ -366,23 +417,26 @@ jobs:
     - name: Create GitHub Releases
       # A candidate run with no changed extension has no candidate to publish.
       if: ${{ github.event.inputs.create_github_release == 'true' && (github.event.inputs.release_type != 'rc' || steps.commit.outputs.has_changes == 'true') }}
-      run: |
-        EXTENSIONS='${{ steps.discover.outputs.extensions }}'
-        
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # The last vX.Y.Z bumped (v1.0.0 if none), or vX.Y.Z-rc.N for a candidate:
         # computed once, in the bump step
-        RELEASE_TAG="${{ steps.bump_versions.outputs.release_tag }}"
-        
+        RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        CHANGED_COUNT: ${{ needs.build.outputs.changed_count }}
+        UNCHANGED_COUNT: ${{ needs.build.outputs.unchanged_count }}
+        # rc: the candidate commit this run made
+        CANDIDATE_COMMIT: ${{ steps.commit.outputs.candidate_commit }}
+        # final: the candidate it releases
+        FINAL_CANDIDATE_TAG: ${{ needs.build.outputs.candidate_tag }}
+        FINAL_CANDIDATE_COMMIT: ${{ needs.build.outputs.candidate_commit }}
+      run: |
         echo "Creating release: $RELEASE_TAG"
-        
+
         # Create release body with all extensions
-        CHANGED_COUNT="${{ steps.bump_versions.outputs.changed_count }}"
-        UNCHANGED_COUNT="${{ steps.bump_versions.outputs.unchanged_count }}"
-        
         cat > release_body.md << EOF
         # Realms Extensions Release
-        
-        This is a ${{ github.event.inputs.release_type }} release with **${CHANGED_COUNT} updated** and **${UNCHANGED_COUNT} unchanged** extensions.
+
+        This is a ${RELEASE_TYPE} release with **${CHANGED_COUNT} updated** and **${UNCHANGED_COUNT} unchanged** extensions.
         
         ## ✨ Updated Extensions
         
@@ -407,7 +461,7 @@ jobs:
         
         **Installation:**
         \`\`\`bash
-        realms extension install ${ext} --from https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip
+        realms extension install ${ext} --from https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${ext}.zip
         \`\`\`
         
         ---
@@ -435,7 +489,7 @@ jobs:
               NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
               
               cat >> release_body.md << EXTEOF
-        - **${NAME}** (${ext}) - v${new_ver} - [Download](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip)
+        - **${NAME}** (${ext}) - v${new_ver} - [Download](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${ext}.zip)
         EXTEOF
             fi
           fi
@@ -453,28 +507,24 @@ jobs:
           realms extension install "${ext%.zip}" --from "$ext"
         done
         \`\`\`
-        
-        ## 📝 Changes
-        
-        This release includes ${{ github.event.inputs.release_type }} version bumps for all extensions.
-        
-        **Commit:** ${{ github.sha }}
         EOF
-        
-        # Collect all zip files for the release
-        ZIP_FILES=""
-        for extension in $(echo "$EXTENSIONS" | jq -r '.[]'); do
-          if [ -f "releases/${extension}.zip" ]; then
-            ZIP_FILES="$ZIP_FILES releases/${extension}.zip"
-          fi
-        done
-        
+        cat >> release_body.md << EOF
+
+        ## 📝 Changes
+
+        This release includes ${RELEASE_TYPE} version bumps for all extensions.
+
+        **Commit:** ${GITHUB_SHA}
+        EOF
+
         TITLE="Extensions Release ${RELEASE_TAG}"
+        # The release commit on main (main as checked out when no extension changed)
+        TARGET=HEAD
         RELEASE_FLAGS=()
         if [ "$RELEASE_TYPE" = "rc" ]; then
           # A pre-release, never Latest, on the candidate commit (off main)
-          CANDIDATE_COMMIT="${{ steps.commit.outputs.candidate_commit }}"
           TITLE="Extensions Release Candidate ${RELEASE_TAG} (staging only)"
+          TARGET="$CANDIDATE_COMMIT"
           RELEASE_FLAGS=(--prerelease --latest=false --target "$CANDIDATE_COMMIT")
           {
             echo "> [!WARNING]"
@@ -488,46 +538,58 @@ jobs:
           } > release_body.tmp
           mv release_body.tmp release_body.md
         elif [ "$RELEASE_TYPE" = "final" ]; then
-          CANDIDATE="${{ steps.bump_versions.outputs.candidate_tag }}"
           echo "" >> release_body.md
-          echo "Final of release candidate ${CANDIDATE:-commit ${{ steps.bump_versions.outputs.candidate_commit }}}: the same code, tested on staging." >> release_body.md
+          echo "Final of release candidate ${FINAL_CANDIDATE_TAG:-commit $FINAL_CANDIDATE_COMMIT}: the same code, tested on staging." >> release_body.md
         fi
 
-        # Create single release with all extensions
+        # checksums.txt lists every asset (all zips): signing it with the release key publishes the draft.
+        SUMS=$(cd releases && sha256sum -- *)
+        printf '# SHA-256 checksums for release assets\n%s\n' "$SUMS" > releases/checksums.txt
+
+        # A draft gets no tag from GitHub until it is published, and the next candidate's number, a final's
+        # candidate and sign-release.sh all read this tag: push it now, on the commit GitHub tagged before.
+        git tag "$RELEASE_TAG" "$TARGET"
+        git push origin "refs/tags/$RELEASE_TAG"
+
+        # One draft release with every extension's zip
         gh release create "${RELEASE_TAG}" \
-          $ZIP_FILES \
+          releases/* \
+          --draft --verify-tag \
           --title "$TITLE" \
           --notes-file release_body.md \
-          --repo ${{ github.repository }} \
+          --repo "$GITHUB_REPOSITORY" \
           "${RELEASE_FLAGS[@]}"
-          
-        echo "✅ Created unified release ${RELEASE_TAG} with all extensions"
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        
+
+        echo "✅ Created unified release ${RELEASE_TAG} with all extensions, as a draft"
+        {
+          echo "### Draft: waiting for the release signature"
+          echo ""
+          echo "\`${RELEASE_TAG}\` stays a draft, and its files cannot be downloaded publicly, until \`checksums.txt\` is signed:"
+          echo "\`scripts/sign-release.sh ${GITHUB_REPOSITORY} ${RELEASE_TAG}\` (smart-social-contracts/.github) signs it and publishes the release."
+          echo ""
+        } >> "$GITHUB_STEP_SUMMARY"
+
     - name: Generate release summary
-      run: |
+      env:
         # The release tag the Create GitHub Releases step used
-        RELEASE_TAG="${{ steps.bump_versions.outputs.release_tag }}"
-        
-        CHANGED_COUNT="${{ steps.bump_versions.outputs.changed_count }}"
-        UNCHANGED_COUNT="${{ steps.bump_versions.outputs.unchanged_count }}"
-        
+        RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        CHANGED_COUNT: ${{ needs.build.outputs.changed_count }}
+        UNCHANGED_COUNT: ${{ needs.build.outputs.unchanged_count }}
+        CANDIDATE_COMMIT: ${{ steps.commit.outputs.candidate_commit }}
+      run: |
         if [ "$RELEASE_TYPE" = "rc" ]; then
           echo "## 🧪 Extensions release candidate (staging only, not on main)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Candidate commit:** \`${{ steps.commit.outputs.candidate_commit }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Candidate commit:** \`${CANDIDATE_COMMIT}\`" >> $GITHUB_STEP_SUMMARY
         else
           echo "## 🎉 Extensions Released" >> $GITHUB_STEP_SUMMARY
         fi
         echo "" >> $GITHUB_STEP_SUMMARY
-        echo "**Release Tag:** [\`${RELEASE_TAG}\`](https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG})" >> $GITHUB_STEP_SUMMARY
+        echo "**Release Tag:** [\`${RELEASE_TAG}\`](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG})" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
         echo "**Summary:** ${CHANGED_COUNT} extensions updated, ${UNCHANGED_COUNT} unchanged" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
-        
-        EXTENSIONS='${{ steps.discover.outputs.extensions }}'
-        
+
         # Updated extensions
         echo "### ✨ Updated Extensions" >> $GITHUB_STEP_SUMMARY
         echo "" >> $GITHUB_STEP_SUMMARY
@@ -541,7 +603,7 @@ jobs:
           if [ "$status" = "changed" ]; then
             if [ -f "extensions/$ext/manifest.json" ]; then
               EXTENSION_NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
-              echo "| ${EXTENSION_NAME} | v${old_ver} | v${new_ver} | [${ext}.zip](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
+              echo "| ${EXTENSION_NAME} | v${old_ver} | v${new_ver} | [${ext}.zip](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
             fi
           fi
         done < version_changes.txt
@@ -561,11 +623,11 @@ jobs:
             if [ "$status" = "unchanged" ]; then
               if [ -f "extensions/$ext/manifest.json" ]; then
                 EXTENSION_NAME=$(jq -r '.name' "extensions/$ext/manifest.json")
-                echo "| ${EXTENSION_NAME} | v${new_ver} | [${ext}.zip](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
+                echo "| ${EXTENSION_NAME} | v${new_ver} | [${ext}.zip](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${ext}.zip) |" >> $GITHUB_STEP_SUMMARY
               fi
             fi
           done < version_changes.txt
         fi
         
         echo "" >> $GITHUB_STEP_SUMMARY
-        echo "### Release Type: \`${{ github.event.inputs.release_type }}\`" >> $GITHUB_STEP_SUMMARY
+        echo "### Release Type: \`${RELEASE_TYPE}\`" >> $GITHUB_STEP_SUMMARY
