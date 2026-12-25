@@ -1,6 +1,6 @@
 {
   "name": "voting",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "description": "Submit proposals that change how your realm works, read what each one would do, and vote yes, no, or abstain while voting is open.",
   "author": "Smart Social Contracts",
   "permissions": [],
@@ -37,7 +37,8 @@
     "legislation_chapter",
     "federal_vote_propose",
     "federal_vote_finalize",
-    "federal_vote_cancel"
+    "federal_vote_cancel",
+    "federal_vote_list"
   ],
   "query_functions": [
     "get_proposals",
