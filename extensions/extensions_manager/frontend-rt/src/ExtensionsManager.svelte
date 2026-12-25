@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
+	import { RegistryListingError, listAllPages } from '../../../_shared/frontend/registry-listing';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -149,10 +150,13 @@
 		const canisterId = ctx.config?.fileRegistryCanisterId;
 		const base = canisterId ? registryBaseUrl(canisterId) : null;
 		if (!base) return 0;
+		// Every page of the registry's listings (_shared/frontend/registry-listing). A registry that cannot be reached
+		// counts no updates, as before; a listing cut at its cap, or that goes round, says so.
 		const get = (path: string) =>
-			fetch(`${base}${path}`, { headers: { Accept: 'application/json' } })
-				.then((r) => (r.ok ? r.json() : []))
-				.catch(() => []);
+			listAllPages<any>(base, path).catch((e) => {
+				if (e instanceof RegistryListingError) error = `Updates could not all be counted: ${e.message}`;
+				return [];
+			});
 		const [extResp, codexResp] = await Promise.all([get('/api/extensions'), get('/api/codices')]);
 		const versions = new Map(installed.map((e) => [e.name, e.version]));
 		let updates = 0;
