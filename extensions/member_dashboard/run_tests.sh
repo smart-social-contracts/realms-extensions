@@ -2,4 +2,5 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/frontend-rt"
-node --experimental-strip-types --test src/lib/helpers.test.ts
+npm ci --ignore-scripts --no-audit --no-fund --silent
+npm test

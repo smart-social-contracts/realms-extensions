@@ -5,6 +5,7 @@
 	import FederalVotes from './FederalVotes.svelte';
 	import LegislationChange from './LegislationChange.svelte';
 	import { releaseChangeOf } from './legislationChange';
+	import { installLinesOf, linesName } from './install';
 	import LinkPicker from './LinkPicker.svelte';
 	import ProposalLinks from './ProposalLinks.svelte';
 	import TagPicker from './TagPicker.svelte';
@@ -223,6 +224,8 @@
 		{ value: 'title', label: 'Title A–Z' },
 	];
 	const LIST_FETCH_SIZE = 30;
+	/** The calls "Active first" makes to gather every open vote before the rest of the list (each one page of them). */
+	const OPEN_VOTE_CALLS = 20;
 	let error = $state('');
 	let view: View = $state(initialProposalId ? 'detail' : 'list');
 
@@ -326,6 +329,20 @@
 		selectedProposal ? parseProposalAction(selectedProposal) : {},
 	);
 	let formSubtitle = $derived(t(`form_subtitle_${formProposalType}`));
+	/**
+	 * The realm's lines for a codex_install, shown in place of the page's own reading of its arguments. What the page
+	 * reads at the action's address (the change list, the release) is shown below them only when the lines name it.
+	 */
+	let installLines = $derived(
+		selectedProposalAction.op === 'codex_install' ? (selectedProposal?.install ?? null) : null,
+	);
+	let installShowsChange = $derived(
+		!!installLines &&
+			((!!selectedProposalAction.change_list &&
+				linesName(installLines, selectedProposalAction.change_list.url, selectedProposalAction.change_list.checksum)) ||
+				(!!selectedProposalAction.release &&
+					linesName(installLines, selectedProposalAction.release.source, selectedProposalAction.release.version))),
+	);
 
 	const UPGRADE_OPS: Record<string, UpgradeTarget> = {
 		codex_install: 'codex',
@@ -396,6 +413,8 @@
 			action: p.action ?? null,
 			// How the release an install proposal names stands against the one the realm runs (realms-gos §11.6).
 			release_change: releaseChangeOf(detail?.release_change),
+			// What a codex_install would put in place, as the realm describes it (null: a realm that does not say).
+			install: installLinesOf(detail?.install),
 			links: Array.isArray(p.links) ? p.links : [],
 			tags: tagsOf(p),
 			replaced_by: String(p.replaced_by ?? ''),
@@ -638,17 +657,38 @@
 	// refreshed) belongs to a list that is gone: it is dropped, and a tag search for it stops making calls.
 	let listGeneration = 0;
 
-	async function fetchProposalsPage(from: number | null, generation: number) {
-		const args: Record<string, any> = { from: from ?? 1, count: LIST_FETCH_SIZE };
-		if (statusFilter) args.status = statusFilter;
+	/**
+	 * How the list is read for a sort. Most recent and Active first ask the realm for the newest proposals first
+	 * (`newest_first`, paging on downwards); a realm that does not know the argument ignores it and lists from the oldest
+	 * up, as the page always asked. Active first gathers every open vote first. The other sorts read from the oldest up.
+	 */
+	function listPlan(sort: string): 'active' | 'newest' | 'oldest' {
+		if (sort === 'active_first') return 'active';
+		return sort === 'newest' ? 'newest' : 'oldest';
+	}
+	let readPlan: 'active' | 'newest' | 'oldest' = 'newest';
+
+	function onSortChange() {
+		currentPage = 1;
+		if (listPlan(sortBy) !== readPlan) loadProposals();
+	}
+
+	/** One page of the list from ``from`` (null: the first), with ``status``; a short page with a `next` is not the end. */
+	async function fetchProposalsPage(from: number | null, generation: number, status = statusFilter) {
+		const newestFirst = readPlan !== 'oldest';
+		const args: Record<string, any> = newestFirst
+			? { newest_first: true, ...(from != null ? { from } : {}), count: LIST_FETCH_SIZE }
+			: { from: from ?? 1, count: LIST_FETCH_SIZE };
+		if (status) args.status = status;
 		// The realm keeps only the tagged rows of each page it reads, so a tag filter is a search over several pages.
 		const res = tagFilter.length
 			? await searchTagged(read, {
 					tags: tagFilter,
-					status: statusFilter,
-					from: args.from,
+					status,
+					from: newestFirst ? from : (from ?? 1),
 					want: LIST_FETCH_SIZE,
 					stale: () => generation !== listGeneration,
+					newestFirst,
 				})
 			: await read('proposal_list', args);
 		if (!res) return null;
@@ -688,10 +728,28 @@
 		}
 	}
 
+	/**
+	 * Every open vote, for Active first: asked of the realm by status, newest first, following `next` to its end (a page
+	 * the realm cut short at its read limit is not the end), at most ``OPEN_VOTE_CALLS`` calls.
+	 */
+	async function fetchOpenVotes(generation: number): Promise<any[]> {
+		const found: any[] = [];
+		let from: number | null = null;
+		for (let calls = 0; calls < OPEN_VOTE_CALLS; calls++) {
+			const page = await fetchProposalsPage(from, generation, 'voting');
+			if (!page || generation !== listGeneration) break;
+			found.push(...page.proposals);
+			if (page.next == null) break;
+			from = page.next;
+		}
+		return found;
+	}
+
 	async function loadProposals(opts: { reset?: boolean; background?: boolean } = {}) {
 		const reset = opts.reset !== false;
 		const background = opts.background === true;
 		const generation = ++listGeneration;
+		readPlan = listPlan(sortBy);
 		listLoadingMore = false;
 		if (reset && !background) {
 			listLoading = true;
@@ -700,10 +758,12 @@
 		error = '';
 		try {
 			if (!rootDepartment) await loadOrgOptions();
-			const page = await fetchProposalsPage(1, generation);
+			const open = readPlan === 'active' && !statusFilter ? await fetchOpenVotes(generation) : [];
+			if (generation !== listGeneration) return;
+			const page = await fetchProposalsPage(null, generation);
 			if (generation !== listGeneration) return;
 			listUnavailable = !page;
-			proposals = page?.proposals ?? [];
+			proposals = mergeProposals(open, page?.proposals ?? []);
 			currentPage = 1;
 			listHasMore = page?.hasMore ?? false;
 			listNext = page?.next ?? null;
@@ -1586,6 +1646,31 @@
 								<dd class="font-mono text-xs break-all text-gray-900">{selectedProposalAction.to_principal || '—'}</dd>
 							</div>
 						</dl>
+					{:else if selectedProposalType === 'upgrade' && installLines}
+						<p class="text-xs text-gray-500 mb-2">{t('install_described')}</p>
+						<dl class="grid grid-cols-1 gap-3 text-sm" data-testid="install-lines">
+							{#each installLines as line}
+								<div>
+									<dt class="text-xs text-gray-500">{line.label}</dt>
+									<dd class="text-gray-900 break-words">{line.value}</dd>
+								</div>
+							{/each}
+						</dl>
+						{#if installShowsChange}
+							<div class="mt-4">
+								{#key selectedProposal.id}
+									<LegislationChange
+										changeList={selectedProposalAction.change_list ?? null}
+										release={selectedProposalAction.release ?? null}
+										releaseChange={selectedProposal.release_change ?? null}
+										open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
+										{locale}
+										{read}
+										loadMonaco={ctx.ui?.loadMonaco}
+									/>
+								{/key}
+							</div>
+						{/if}
 					{:else if selectedProposalType === 'upgrade' && (selectedProposalAction.change_list || selectedProposalAction.release)}
 						{#key selectedProposal.id}
 							<LegislationChange
@@ -1975,7 +2060,7 @@
 				</select>
 				<select
 					bind:value={sortBy}
-					onchange={() => { currentPage = 1; }}
+					onchange={onSortChange}
 					class="text-xs border-gray-300 py-1.5 pl-2.5 pr-8 text-gray-700 focus:border-indigo-500 focus:ring-indigo-500"
 					aria-label="Sort proposals"
 				>

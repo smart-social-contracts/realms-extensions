@@ -1,6 +1,6 @@
 {
   "name": "procurement",
-  "version": "0.6.3",
+  "version": "0.6.5",
   "ggg_api_version": 1,
   "description": "Publish calls for offers, collect sealed bids until the closing date, have evaluators score them, award a winner, and keep a record of each supplier.",
   "author": "Smart Social Contracts",
@@ -71,7 +71,11 @@
     "realm_info",
     "external_list",
     "budget_view",
-    "treasury_view"
+    "treasury_view",
+    "crypto_envelope",
+    "crypto_public_key",
+    "crypto_derive_key",
+    "crypto_grant"
   ],
   "entities": {
     "Rfp": {

@@ -3,6 +3,8 @@
 	import { tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { description as extensionDescription } from '../../manifest.json';
+	import DocMarkdown from '../../../_shared/frontend-rt/DocMarkdown.svelte';
+	import { DOC_CLASSES } from './doc-classes';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -201,148 +203,6 @@
 		const d = new Date(timestampMs);
 		const pad = (n: number) => String(n).padStart(2, '0');
 		return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
-	}
-
-	function escapeHtml(text: string): string {
-		return text
-			.replace(/&/g, '&amp;')
-			.replace(/</g, '&lt;')
-			.replace(/>/g, '&gt;')
-			.replace(/"/g, '&quot;')
-			.replace(/'/g, '&#39;');
-	}
-
-	function safeLinkUrl(url: string): string | null {
-		const trimmed = url.trim();
-		try {
-			const parsed = new URL(trimmed);
-			if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return trimmed;
-		} catch {
-			/* reject */
-		}
-		return null;
-	}
-
-	function mdToHtml(text: string): string {
-		if (!text) return '';
-
-		const codeBlocks: string[] = [];
-		let src = escapeHtml(text);
-		src = src.replace(/```([\s\S]*?)```/g, (_m, code: string) => {
-			const idx = codeBlocks.length;
-			codeBlocks.push(
-				`<pre class="my-2 overflow-x-auto rounded-lg bg-gray-100 dark:bg-gray-800 p-3 text-sm"><code>${code}</code></pre>`,
-			);
-			return `\x00CB${idx}\x00`;
-		});
-
-		const lines = src.split('\n');
-		const out: string[] = [];
-		let i = 0;
-
-		while (i < lines.length) {
-			const line = lines[i];
-
-			if (/^---+$/.test(line.trim()) || /^\*\*\*+$/.test(line.trim())) {
-				out.push('<hr class="my-4 border-gray-300 dark:border-gray-600" />');
-				i++;
-				continue;
-			}
-
-			const heading = line.match(/^(#{1,3})\s+(.+)$/);
-			if (heading) {
-				const level = heading[1].length;
-				const tag = `h${level}`;
-				const cls =
-					level === 1
-						? 'text-xl font-bold mt-4 mb-2 text-gray-900 dark:text-white'
-						: level === 2
-							? 'text-lg font-semibold mt-3 mb-2 text-gray-900 dark:text-white'
-							: 'text-base font-semibold mt-2 mb-1 text-gray-900 dark:text-white';
-				out.push(`<${tag} class="${cls}">${inlineMd(heading[2])}</${tag}>`);
-				i++;
-				continue;
-			}
-
-			if (/^&gt;\s?/.test(line)) {
-				const quoteLines: string[] = [];
-				while (i < lines.length && /^&gt;\s?/.test(lines[i])) {
-					quoteLines.push(lines[i].replace(/^&gt;\s?/, ''));
-					i++;
-				}
-				out.push(
-					`<blockquote class="border-l-4 border-gray-300 dark:border-gray-600 pl-3 my-2 text-gray-600 dark:text-gray-300 italic">${quoteLines.map((l) => inlineMd(l)).join('<br>')}</blockquote>`,
-				);
-				continue;
-			}
-
-			const ulMatch = line.match(/^[-*]\s+(.+)$/);
-			if (ulMatch) {
-				const items: string[] = [];
-				while (i < lines.length) {
-					const m = lines[i].match(/^[-*]\s+(.+)$/);
-					if (!m) break;
-					items.push(`<li class="ml-4">${inlineMd(m[1])}</li>`);
-					i++;
-				}
-				out.push(`<ul class="list-disc ml-2 my-2 space-y-1">${items.join('')}</ul>`);
-				continue;
-			}
-
-			const olMatch = line.match(/^\d+\.\s+(.+)$/);
-			if (olMatch) {
-				const items: string[] = [];
-				while (i < lines.length) {
-					const m = lines[i].match(/^\d+\.\s+(.+)$/);
-					if (!m) break;
-					items.push(`<li class="ml-4">${inlineMd(m[1])}</li>`);
-					i++;
-				}
-				out.push(`<ol class="list-decimal ml-2 my-2 space-y-1">${items.join('')}</ol>`);
-				continue;
-			}
-
-			if (line.trim() === '') {
-				i++;
-				continue;
-			}
-
-			const paraLines: string[] = [];
-			while (i < lines.length && lines[i].trim() !== '') {
-				const l = lines[i];
-				if (
-					/^(#{1,3})\s/.test(l) ||
-					/^&gt;\s?/.test(l) ||
-					/^[-*]\s/.test(l) ||
-					/^\d+\.\s/.test(l) ||
-					/^---+$/.test(l.trim()) ||
-					/^\*\*\*+$/.test(l.trim())
-				)
-					break;
-				paraLines.push(l);
-				i++;
-			}
-			out.push(`<p class="my-2 text-gray-700 dark:text-gray-200">${inlineMd(paraLines.join(' '))}</p>`);
-		}
-
-		let html = out.join('\n');
-		for (let idx = 0; idx < codeBlocks.length; idx++) {
-			const block = codeBlocks[idx];
-			html = html.replace(`\x00CB${idx}\x00`, () => block);
-		}
-		return html;
-	}
-
-	function inlineMd(text: string): string {
-		return text
-			.replace(/`([^`]+)`/g, '<code class="bg-gray-100 dark:bg-gray-700 px-1 py-0.5 rounded text-xs font-mono">$1</code>')
-			.replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold">$1</strong>')
-			.replace(/\*(.+?)\*/g, '<em>$1</em>')
-			.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => {
-				const safe = safeLinkUrl(url);
-				if (!safe) return `[${label}](${url})`;
-				return `<a href="${safe}" class="text-blue-600 dark:text-blue-400 underline hover:text-blue-800 dark:hover:text-blue-300" target="_blank" rel="noopener noreferrer nofollow">${label}</a>`;
-			});
 	}
 
 	async function confirmModal(opts: {
@@ -1413,7 +1273,7 @@
 									{openContent.title}
 								</h2>
 								<div class="text-sm leading-relaxed">
-									{@html mdToHtml(openContent.body)}
+									<DocMarkdown text={openContent.body} classes={DOC_CLASSES} />
 								</div>
 							{/if}
 						</div>

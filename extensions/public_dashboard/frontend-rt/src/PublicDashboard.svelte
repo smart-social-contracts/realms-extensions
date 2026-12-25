@@ -9,6 +9,7 @@
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { fallbackAvatar } from './avatar';
+	import { zonePopup } from './popup';
 	import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status';
 
 	let { ctx }: { ctx: any } = $props();
@@ -128,7 +129,7 @@
 			zones = ((numbers?.zones?.length ? numbers.zones : map?.zones || []) as any[]).filter((z) => z.h3_index);
 			departmentRows = ((numbers?.departments || []) as any[]).filter((dep) => dep?.name);
 
-			await loadLifecycleData(ctx.backend);
+			loadLifecycleData();
 			const self = await read('me');
 			myQuarterId = self?.user?.home_quarter || '';
 		} finally {
@@ -136,30 +137,8 @@
 		}
 	}
 
-	function parseExtensionResponse(raw: any) {
-		const envelope = typeof raw === 'string' ? JSON.parse(raw) : raw;
-		return envelope?.response
-			? typeof envelope.response === 'string'
-				? JSON.parse(envelope.response)
-				: envelope.response
-			: envelope;
-	}
-
-	async function loadLifecycleData(backend: any) {
-		try {
-			const raw = await backend.extension_sync_call('realm_settings', 'get_realm_stage', '{}');
-			const res = parseExtensionResponse(raw);
-			if (res?.success && res?.data) {
-				lifecycleData = res.data.lifecycle || {};
-				lifecycleStageIndex = res.data.stage_index ?? Math.max(0, STAGES.indexOf(res.data.stage || 'alpha'));
-				dashboardConfig = res.data.dashboard || {};
-				departments = res.data.departments || departmentRows.map((dep) => dep.name);
-				return;
-			}
-		} catch (e) {
-			console.warn('get_realm_stage failed, using status fallback:', e);
-		}
-
+	/** The realm's stage, and what it implies, from the status read above. */
+	function loadLifecycleData() {
 		const stage = statusData?.realm_stage || realmData?.status || 'alpha';
 		lifecycleStageIndex = Math.max(0, STAGES.indexOf(stage));
 		departments = departmentRows.map((dep) => dep.name);
@@ -241,7 +220,7 @@
 					}).addTo(map);
 					const name = zone.name || zone.h3_index || '';
 					const desc = zone.description || '';
-					marker.bindPopup(`<strong>${name}</strong>${desc ? '<br/>' + desc : ''}`);
+					marker.bindPopup(zonePopup(document, name, desc));
 
 					if (isCenter) {
 						latLngs.forEach((c) => allLatLngs.push(c));

@@ -1,0 +1,36 @@
+name: Declared operations
+
+# A realm page gives an extension the operations its manifest declares, and no others: a page that calls more
+# breaks in the realm. This check names any call of an operation the manifest does not declare.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'extensions/**'
+      - '.github/scripts/declared_operations.py'
+      - '.github/scripts/tests/test_declared_operations.py'
+      - '.github/workflows/declared-operations.yml'
+  pull_request:
+    paths:
+      - 'extensions/**'
+      - '.github/scripts/declared_operations.py'
+      - '.github/scripts/tests/test_declared_operations.py'
+      - '.github/workflows/declared-operations.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - name: Each extension's page calls only what its manifest declares
+        run: |
+          pip install pytest==8.4.0
+          python3 .github/scripts/declared_operations.py
+          pytest -q .github/scripts/tests/test_declared_operations.py

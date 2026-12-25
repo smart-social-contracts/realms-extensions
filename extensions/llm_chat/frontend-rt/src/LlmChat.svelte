@@ -2,6 +2,8 @@
 	import { description as extensionDescription } from '../../manifest.json';
 	import { onMount, tick } from 'svelte';
 	import { loadExtensionI18n, t } from './lib/i18n';
+	import ChatMarkdown from '../../../_shared/frontend-rt/ChatMarkdown.svelte';
+	import { ANSWER_CLASSES } from './answer';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -385,15 +387,14 @@
 			const [objType, objId] = explain.split(':');
 			if (objType === 'codex' && objId) {
 				isExplainMode = true;
+			// The realm's codex is named by its id and version, as codex_status shows it; any other by its id.
 			ctx.backend
-				.extension_sync_call('codex_viewer', 'get_codex_details', JSON.stringify({ codex_id: objId }))
-					.then((response: any) => {
-						if (response.success) {
-							const data =
-								typeof response.response === 'string'
-									? JSON.parse(response.response)
-									: response.response;
-							const codexName = data.codex?.name || `codex_${objId}`;
+				.read('codex_status')
+					.then((status: any) => {
+						if (status?.ok) {
+							const codex = status.codex;
+							const codexName =
+								codex?.id === objId ? [codex.id, codex.version].filter(Boolean).join(' ') : `codex_${objId}`;
 							const codexLink = `/extensions/codex_viewer/${objId}`;
 							pendingExplainCodexId = objId;
 							newMessage = `Please explain this codex: [${codexName}](${codexLink})`;
@@ -756,30 +757,6 @@
 		return out;
 	}
 
-	function renderMarkdown(text: string): string {
-		if (!text) return '';
-		let html = text
-			.replace(/&/g, '&amp;')
-			.replace(/</g, '&lt;')
-			.replace(/>/g, '&gt;');
-
-		html = html
-			.replace(/```([^`]*?)```/gs, '<pre class="bg-gray-100 dark:bg-gray-900 rounded-md p-3 my-2 overflow-x-auto text-xs font-mono"><code>$1</code></pre>')
-			.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-			.replace(/\*(.+?)\*/g, '<em>$1</em>')
-			.replace(/`(.+?)`/g, '<code class="bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-xs font-mono">$1</code>')
-			.replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" class="text-indigo-600 dark:text-indigo-400 underline hover:text-indigo-800">$1</a>')
-			.replace(/^### (.+)$/gm, '<h3 class="text-base font-semibold mt-3 mb-1">$1</h3>')
-			.replace(/^## (.+)$/gm, '<h2 class="text-lg font-semibold mt-3 mb-1">$1</h2>')
-			.replace(/^# (.+)$/gm, '<h1 class="text-xl font-bold mt-3 mb-1">$1</h1>')
-			.replace(/^- (.+)$/gm, '<li class="ml-4 list-disc">$1</li>')
-			.replace(/^(\d+)\. (.+)$/gm, '<li class="ml-4 list-decimal">$2</li>')
-			.replace(/\n{2,}/g, '<br/><br/>')
-			.replace(/\n/g, '<br/>');
-
-		return html;
-	}
-
 	function autoResizeTextarea(): void {
 		if (textareaElement) {
 			textareaElement.style.height = 'auto';
@@ -1023,7 +1000,7 @@
 								</details>
 							{/if}
 							{#if message.text}
-								{@html renderMarkdown(message.text)}
+								<ChatMarkdown text={message.text} classes={ANSWER_CLASSES} />
 							{/if}
 						</div>
 						<button class="copy-btn copy-btn--assistant" onclick={() => copyText(message.text, i)} title="Copy">

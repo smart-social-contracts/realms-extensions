@@ -18,7 +18,6 @@
 		getGreeting,
 		getPaymentCliCommand,
 		getStatusColor,
-		mdToHtml,
 		clipboardCopy,
 		citizenshipFromRealm,
 		type RealmIdentity,
@@ -30,6 +29,8 @@
 		type RealmReply,
 	} from './lib/helpers';
 	import { loadExtensionI18n, t } from './lib/i18n';
+	import ChatMarkdown from '../../../_shared/frontend-rt/ChatMarkdown.svelte';
+	import { NOTIFICATION_CLASSES } from './lib/notification';
 
 	type NotificationItem = {
 		id: string;
@@ -666,7 +667,7 @@
 												<div
 													class="mt-3 border-t border-gray-100 pt-3 text-sm leading-relaxed text-gray-700 dark:border-gray-700 dark:text-gray-300"
 												>
-													{@html mdToHtml(notif.message || notif.body || '')}
+													<ChatMarkdown text={notif.message || notif.body || ''} classes={NOTIFICATION_CLASSES} />
 												</div>
 											{/if}
 										</article>
@@ -716,7 +717,7 @@
 														<div
 															class="mt-3 border-t border-gray-100 pt-3 text-sm leading-relaxed text-gray-700 dark:border-gray-700 dark:text-gray-300"
 														>
-															{@html mdToHtml(notif.message || notif.body || '')}
+															<ChatMarkdown text={notif.message || notif.body || ''} classes={NOTIFICATION_CLASSES} />
 														</div>
 													{/if}
 												</td>

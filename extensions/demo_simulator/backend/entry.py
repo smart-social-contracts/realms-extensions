@@ -17,10 +17,13 @@ it. Its index is the canister's population when it is added, so the members of o
 the same ones.
 
 Members someone can act as come from outside instead (``import_members``): their principals are made from public keys
-whose private halves the caller holds, such as the geister swarm's, which derives a key from a seed and an index. The
-sandbox cannot make such a principal itself (no hashlib, and an Ed25519 key in pure Python is far too slow for a
-message), so the caller sends the rows and this only adds them, as the capital's ``quarter_extension_call`` does for a
-quarter that has no administrator of its own.
+whose private halves the caller holds, such as the geister swarm's, which makes each from a seed, a name and a secret
+file on the caller's machine. The sandbox cannot make such a principal itself (no hashlib, and an Ed25519 key in pure
+Python is far too slow for a message), so the caller sends the rows and this only adds them, as the capital's
+``quarter_extension_call`` does for a quarter that has no administrator of its own.
+
+A realm that puts adding members to a vote files each import as a proposal: the reply says so (``status`` proposed,
+with the ``proposal``), nobody is added, and a running schedule is cancelled rather than filing one every few seconds.
 """
 
 TASK = "demo_simulator"
@@ -119,6 +122,29 @@ def here():
     return rows[0]["id"], int(rows[0]["population"]), int(scale.get("capacity") or 0)
 
 
+def imported(users):
+    """``user_import`` of ``users``: ``(added, "")``, or ``(0, proposal)`` where the realm files it as a proposal, as a
+    realm whose root department decides by vote does with adding members."""
+    reply = call("user_import", users=users)
+    if reply.get("requires_vote"):
+        return 0, reply["proposal"]
+    return reply["added"], ""
+
+
+def proposed(proposal):
+    """The reply for an import the realm put to a vote: nothing was added, and the vote decides it."""
+    return {"success": False, "status": "proposed", "proposal": proposal, "added": 0,
+            "error": "the realm puts adding members to a vote: filed as proposal %s, nobody added" % proposal}
+
+
+def stop():
+    """Cancel the simulator's schedule if it runs; returns whether it did."""
+    t = task()
+    if running(t):
+        call("task_cancel", task=TASK)
+    return running(t)
+
+
 def task():
     """The simulator's task, or None: its step's arguments are the settings, its schedule the interval."""
     cursor = 1
@@ -184,14 +210,13 @@ def run_batch(batch_size=DEFAULTS["batch_size"], target=0, seed=DEFAULTS["seed"]
     room = max(0, goal - population)
     n = min(int(batch_size), BATCH_MAX, room)
     if n <= 0:  # full: a schedule left on would go on asking every few seconds, and spend the canister's cycles on it
-        t = task()
-        if running(t):
-            call("task_cancel", task=TASK)
         return {"success": True, "status": "full", "population": population, "target": goal, "added": 0,
-                "stopped": running(t)}
+                "stopped": stop()}
     users = [{"user": simulated(own, int(seed), population + i), "nickname": nickname(int(seed), population + i)}
              for i in range(n)]
-    added = call("user_import", users=users)["added"]
+    added, proposal = imported(users)
+    if proposal:  # one proposal is enough: a schedule left on would file another every few seconds
+        return {**proposed(proposal), "population": population, "target": goal, "stopped": stop()}
     return {"success": True, "status": "ok", "population": population + added, "target": goal, "added": added}
 
 
@@ -210,7 +235,9 @@ def import_members(users=None):
         if not isinstance(u, dict) or not isinstance(u.get("user"), str) or not u["user"]:
             raise ValueError("import_members: each user is {\"user\": principal, \"nickname\": text}")
         rows.append({"user": u["user"], "nickname": str(u.get("nickname") or "")})
-    added = call("user_import", users=rows)["added"]
+    added, proposal = imported(rows)
+    if proposal:
+        return proposed(proposal)
     own, population, capacity = here()
     return {"success": True, "added": added, "population": population, "capacity": capacity}
 

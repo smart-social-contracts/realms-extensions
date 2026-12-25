@@ -5,6 +5,7 @@
 	import { loadLibrary, loadStyles, ownFile } from '../../../_shared/frontend/own-library';
 	import { UTC, formatInZone, isKnownZone } from '../../../_shared/frontend/realm-time';
 	import { loadExtensionI18n, t } from './lib/i18n';
+	import { zonePopup } from './zone-popup';
 	import {
 		MAX_ZONES,
 		NO_ZONE,
@@ -169,13 +170,6 @@
 		return LAND_COLORS[type] || LAND_COLORS.unassigned;
 	}
 
-	function escapeHtml(text: unknown) {
-		return String(text ?? '').replace(
-			/[&<>"']/g,
-			(ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string
-		);
-	}
-
 	function getLandLatLng(h3Index: string | null): [number, number] | null {
 		if (!h3Index || !h3) return null;
 		try {
@@ -304,16 +298,6 @@
 		disputeReason = '';
 	}
 
-	function zonePopupHtml(zone: MapZone) {
-		const color = landColor(zone.kind);
-		return `<div style="padding:4px;font-size:13px;line-height:1.45">
-			<strong>${escapeHtml(zone.name || 'Zone')}</strong><br>
-			Type: <span style="color:${color}">${escapeHtml(zone.kind)}</span><br>
-			Not tied to a parcel
-			<br><span style="font-size:10px;color:#9ca3af">H3: ${escapeHtml(zone.id)}</span>
-		</div>`;
-	}
-
 	function onFeatureClick(e: any) {
 		const feature = e.features?.[0];
 		if (!feature?.properties?.zone_json) return;
@@ -322,7 +306,7 @@
 			landPopup?.remove();
 			landPopup = new maplibregl.Popup({ closeButton: true, maxWidth: '260px' })
 				.setLngLat(e.lngLat)
-				.setHTML(zonePopupHtml(zone))
+				.setDOMContent(zonePopup(document, zone, landColor(zone.kind)))
 				.addTo(map);
 		} catch {
 			/* ignore */

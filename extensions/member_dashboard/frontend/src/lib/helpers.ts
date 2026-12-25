@@ -41,27 +41,6 @@ export function citizenshipSteps(citizenship: Record<string, unknown> | null): {
 	return { passport, invoice, done: Number(passport) + Number(invoice), total: 2 };
 }
 
-export function mdToHtml(text: string): string {
-	if (!text) return '';
-	return text
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-		.replace(/\*(.+?)\*/g, '<em>$1</em>')
-		.replace(
-			/\[([^\]]+)\]\(([^)]+)\)/g,
-			'<a href="$2" class="text-blue-600 underline hover:text-blue-800" target="_blank" rel="noopener">$1</a>',
-		)
-		.replace(/`([^`]+)`/g, '<code class="bg-gray-100 dark:bg-gray-700 px-1 py-0.5 rounded text-xs">$1</code>')
-		.replace(/^\s*[-*]\s+(.+)$/gm, '<li class="ml-4">$1</li>')
-		.replace(/(<li.*<\/li>\n?)+/g, (m) => '<ul class="list-disc ml-2 space-y-1">' + m + '</ul>')
-		.replace(/\n{2,}/g, '</p><p class="mt-2">')
-		.replace(/\n/g, '<br>')
-		.replace(/^/, '<p>')
-		.replace(/$/, '</p>');
-}
-
 export function formatRelativeTime(timestampMs: number): string {
 	if (!timestampMs) return '';
 	const diffMs = Date.now() - timestampMs;

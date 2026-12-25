@@ -72,7 +72,7 @@ jobs:
       run: |
         if [ -d extensions/passport_verification/tests/e2e ]; then
           cd extensions/passport_verification/tests/e2e
-          npm install
+          npm ci --ignore-scripts --no-audit --no-fund
           npx playwright install chromium --with-deps
         fi
 
