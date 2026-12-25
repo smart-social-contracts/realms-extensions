@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InstallFacts from './InstallFacts.svelte';
 	import InstallSeal from './InstallSeal.svelte';
 	import MonacoDiffPane from './MonacoDiffPane.svelte';
 	import PackageInstall from './PackageInstall.svelte';
@@ -20,7 +21,15 @@
 		type ReleaseChange,
 		type SyncSourceView,
 	} from './legislationChange';
-	import { readPackageList, type PackageFile } from '../../../_shared/frontend/packages.ts';
+	import {
+		MAX_CODE,
+		installsByAddress,
+		packageInfo,
+		readPackageList,
+		type Call,
+		type PackageFile,
+		type PackageInfo,
+	} from '../../../_shared/frontend/packages.ts';
 
 	/**
 	 * What an install proposal changes (§7): the change list its action pins, read from its address and checked against
@@ -37,11 +46,12 @@
 		read,
 		run,
 		extension = false,
+		department = '',
 		job = '',
 		loadMonaco,
 	}: {
-		/** The action's `{url, checksum}`; null for the install of a release. */
-		changeList: { url: string; checksum: string } | null;
+		/** The action's `{url, checksum}`, with the package's `name` and `version` when it gives them; null for the install of a release. */
+		changeList: { url: string; checksum: string; name: string; version: string } | null;
 		/** The action's `{source, version}` for the install of a release, which the realm builds when it runs. */
 		release: { source: string; version: string } | null;
 		/** What `proposal_get` says of how that release stands against the one the realm runs (`release_change`), if it does. */
@@ -49,10 +59,13 @@
 		/** Whether the proposal can still run: a change list the realm would refuse as stale is said so only then. */
 		open: boolean;
 		locale: string;
-		read: (name: string, args?: Record<string, unknown>) => Promise<any>;
-		run: (name: string, args?: Record<string, unknown>) => Promise<any>;
+		/** A read's reply as it came, a refusal too; null when the realm did not answer. */
+		read: Call;
+		run: Call;
 		/** Whether the action installs an extension: only a package can. */
 		extension?: boolean;
+		/** The department that votes, or '' for the whole realm. */
+		department?: string;
 		/** The install job the accepted proposal started, or ''. */
 		job?: string;
 		/** The host's `ctx.ui.loadMonaco`. */
@@ -61,6 +74,7 @@
 
 	let list = $state<ChangeList | null>(null);
 	let files = $state<PackageFile[] | null>(null);
+	let info = $state<PackageInfo | null>(null);
 	let failure = $state('');
 	// The codex the realm runs ("" and no chapters when it runs none, or one of the earlier kind); null while unknown.
 	let running = $state<{ id: string; chapters: Record<string, { sha256: string }> } | null>(null);
@@ -85,20 +99,33 @@
 	async function loadRelease() {
 		if (!release) return;
 		const status = await read('codex_status', { count: 1 });
-		if (!status) return;
+		if (!status?.ok) return;
 		runsNow = runningRelease(status.codex?.chapters, release.source);
 		sources = status.sync_sources;
 	}
 
 	async function load() {
 		if (!changeList) return;
-		const fetched = await fetchPinned(changeList.url, hex(changeList.checksum), MAX_CHANGE_LIST);
+		const [fetched, byAddress] = await Promise.all([
+			fetchPinned(changeList.url, hex(changeList.checksum), MAX_CHANGE_LIST),
+			installsByAddress(read),
+		]);
+		files = fetched.ok ? readPackageList(fetched.text, changeList.url) : null;
+		if (byAddress === false && (extension || files)) {
+			failure = t('address_unsupported'); // what is there is not what this realm would install
+			return;
+		}
 		if (!fetched.ok) {
 			failure = reason(fetched);
 			return;
 		}
-		files = readPackageList(fetched.text, changeList.url);
-		if (files) return;
+		if (files) {
+			const manifest = files.find((file) => file.path === 'manifest.json')!;
+			const text = await fetchPinned(manifest.url, manifest.sha256, MAX_CODE);
+			info = text.ok ? packageInfo(text.text) : null;
+			if (!info) failure = text.ok ? t('package_invalid') : reason(text);
+			return;
+		}
 		try {
 			if (extension) throw new Error('not a package');
 			list = readChangeList(fetched.text);
@@ -107,7 +134,7 @@
 			return;
 		}
 		const status = await read('codex_status', { count: 1 });
-		if (status) running = { id: String(status.codex?.id ?? ''), chapters: status.codex?.chapters ?? {} };
+		if (status?.ok) running = { id: String(status.codex?.id ?? ''), chapters: status.codex?.chapters ?? {} };
 		if (list.report) report = await fetchPinned(list.report.url, list.report.sha256, MAX_REPORT);
 	}
 
@@ -138,6 +165,9 @@
 </script>
 
 <div class="space-y-4" data-testid="legislation-change">
+	{#if changeList}
+		<InstallFacts change={changeList} extension={extension ? changeList.name || (info?.name ?? '') : ''} {department} {open} {read} />
+	{/if}
 	{#if release}
 		<p class="text-sm text-gray-700" data-testid="release-install">{t('release_install', { version: release.version, source: release.source })}</p>
 		{#if runsNow || releaseChange?.runs}
@@ -153,9 +183,9 @@
 			</p>
 		{/if}
 	{:else if failure}
-		<p class="text-sm text-red-700" data-testid="change-failure">{t(extension ? 'package_unreadable' : 'change_unreadable', { reason: failure })}</p>
+		<p class="text-sm text-red-700" data-testid="change-failure">{t(extension || files ? 'package_unreadable' : 'change_unreadable', { reason: failure })}</p>
 	{:else if files}
-		<PackageInstall {files} />
+		<PackageInstall {files} {info} kind={extension ? 'extension' : 'codex'} />
 	{:else if !list}
 		<p class="text-sm text-gray-500">{t('change_loading')}</p>
 	{:else}
@@ -249,6 +279,6 @@
 		</div>
 	{/if}
 	{#if changeList}
-		<InstallSeal change={changeList} isPackage={extension || !!files} {job} {read} {run} />
+		<InstallSeal change={changeList} isPackage={extension || files ? true : list ? false : null} {job} {read} {run} />
 	{/if}
 </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { t } from './lib/i18n';
-	import { installOutcome } from '../../../_shared/frontend/packages.ts';
+	import { installOutcome, type Call } from '../../../_shared/frontend/packages.ts';
 
 	/**
 	 * Beside an install by address and checksum: whether somebody the realm trusts, by default its marketplace, vouches for
@@ -14,16 +14,17 @@
 		run,
 	}: {
 		change: { url: string; checksum: string };
-		/** A layered codex's change list needs no seal: a realm that requires them requires them of packages. */
-		isPackage: boolean;
+		/** A realm that requires seals requires them of packages, not of a layered codex's change list; null: not known which. */
+		isPackage: boolean | null;
 		/** The install job the accepted proposal started, or ''. */
 		job: string;
-		read: (name: string, args?: Record<string, unknown>) => Promise<any>;
-		run: (name: string, args?: Record<string, unknown>) => Promise<any>;
+		read: Call;
+		run: Call;
 	} = $props();
 
 	let seal = $state<{ sealed: boolean; by: string; reason: string; required: boolean } | null>(null);
 	let outcome = $state<any>(null);
+	let unsealed = $derived(!seal?.required || isPackage === false ? 'seal_no' : isPackage ? 'seal_missing' : 'seal_unknown');
 
 	$effect(() => {
 		// An update, because the realm asks the file registry; it changes nothing. A realm of an earlier release has none.
@@ -41,10 +42,10 @@
 	<p class="text-sm text-green-800 bg-green-50 border border-green-100 rounded-lg px-3 py-2 break-words" data-testid="seal">{t('seal_yes', { by: seal.by })}</p>
 {:else if seal}
 	<p
-		class="text-sm rounded-lg px-3 py-2 border break-words {isPackage && seal.required ? 'text-red-700 bg-red-50 border-red-100' : 'text-gray-700 bg-gray-50 border-gray-200'}"
+		class="text-sm rounded-lg px-3 py-2 border break-words {unsealed === 'seal_no' ? 'text-gray-700 bg-gray-50 border-gray-200' : 'text-red-700 bg-red-50 border-red-100'}"
 		data-testid="seal"
 	>
-		{t(isPackage && seal.required ? 'seal_missing' : 'seal_no', { reason: seal.reason })}
+		{t(unsealed, { reason: seal.reason })}
 	</p>
 {/if}
 {#if outcome}

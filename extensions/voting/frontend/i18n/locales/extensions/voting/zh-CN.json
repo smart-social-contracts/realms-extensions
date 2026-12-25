@@ -176,10 +176,19 @@
   "package_others": "其页面和图片，每个都由校验和固定：{count} 个文件。",
   "package_unreadable": "无法显示该软件包：{reason}",
   "package_invalid": "这不是 realm 可安装的软件包。",
+  "address_unsupported": "本 realm 必须先更新，才能从地址安装软件包。在此之前，它不会安装该地址上的内容。",
   "seal_yes": "该校验和有印章：本 realm 信任的 {by} 为其担保。",
   "seal_no": "该校验和没有印章，此次安装也不需要：{reason}",
   "seal_missing": "该校验和没有印章，而本 realm 要求有印章：安装将被拒绝。{reason}",
+  "seal_unknown": "该校验和没有印章。除分层法典的变更清单外，本 realm 要求有印章，而本页面尚未读取这是哪一种。{reason}",
   "install_done": "已安装：{installed}",
   "install_failed": "安装失败：{reason}",
-  "install_waits": "安装正在等待：已就绪，或在 realm 升级后暂停。"
+  "install_waits": "安装正在等待：已就绪，或在 realm 升级后暂停。",
+  "install_address": "地址",
+  "install_checksum": "校验和",
+  "install_name": "名称",
+  "install_version": "版本",
+  "install_decides": "由谁决定",
+  "install_whole_realm": "整个 realm",
+  "install_replaces": "取代 realm 目前运行的 {name} {version}。"
 }

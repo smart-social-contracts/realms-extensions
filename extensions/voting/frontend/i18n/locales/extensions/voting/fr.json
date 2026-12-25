@@ -176,10 +176,19 @@
   "package_others": "Ses pages et images, chacune fixée par sa somme de contrôle : {count} fichiers.",
   "package_unreadable": "Le paquet ne peut pas être affiché : {reason}",
   "package_invalid": "Ce n'est pas un paquet que le realm installe.",
+  "address_unsupported": "Ce realm doit être mis à jour avant de pouvoir installer un paquet depuis une adresse. D'ici là, il n'installe pas ce qui se trouve à cette adresse.",
   "seal_yes": "La somme de contrôle porte un sceau : {by}, en qui ce realm a confiance, s'en porte garant.",
   "seal_no": "La somme de contrôle n'a pas de sceau, et cette installation n'en a pas besoin : {reason}",
   "seal_missing": "La somme de contrôle n'a pas de sceau et ce realm en exige un : l'installation serait refusée. {reason}",
+  "seal_unknown": "La somme de contrôle n'a pas de sceau. Ce realm en exige un, sauf pour la liste des changements d'un codex en couches, et cette page n'a pas lu de quoi il s'agit. {reason}",
   "install_done": "Installé : {installed}",
   "install_failed": "L'installation a échoué : {reason}",
-  "install_waits": "L'installation attend : elle est prête, ou en pause après une mise à jour du realm."
+  "install_waits": "L'installation attend : elle est prête, ou en pause après une mise à jour du realm.",
+  "install_address": "Adresse",
+  "install_checksum": "Somme de contrôle",
+  "install_name": "Nom",
+  "install_version": "Version",
+  "install_decides": "Qui décide",
+  "install_whole_realm": "Tout le realm",
+  "install_replaces": "Remplace {name} {version}, que le realm exécute actuellement."
 }

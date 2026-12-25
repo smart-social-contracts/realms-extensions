@@ -176,10 +176,19 @@
   "package_others": "Sus páginas e imágenes, cada una fijada por su checksum: {count} archivos.",
   "package_unreadable": "No se puede mostrar el paquete: {reason}",
   "package_invalid": "Esto no es un paquete que el realm instale.",
+  "address_unsupported": "Este realm debe actualizarse antes de poder instalar un paquete desde una dirección. Hasta entonces, no instala lo que hay en esta dirección.",
   "seal_yes": "El checksum tiene sello: {by}, en quien este realm confía, responde de él.",
   "seal_no": "El checksum no tiene sello, y esta instalación no lo necesita: {reason}",
   "seal_missing": "El checksum no tiene sello y este realm lo exige: la instalación se rechazaría. {reason}",
+  "seal_unknown": "El checksum no tiene sello. Este realm lo exige, salvo para la lista de cambios de un códice por capas, y esta página no ha leído cuál de los dos es. {reason}",
   "install_done": "Instalado: {installed}",
   "install_failed": "La instalación falló: {reason}",
-  "install_waits": "La instalación espera: está lista, o en pausa tras una actualización del realm."
+  "install_waits": "La instalación espera: está lista, o en pausa tras una actualización del realm.",
+  "install_address": "Dirección",
+  "install_checksum": "Checksum",
+  "install_name": "Nombre",
+  "install_version": "Versión",
+  "install_decides": "Quién decide",
+  "install_whole_realm": "Todo el realm",
+  "install_replaces": "Sustituye a {name} {version}, que el realm ejecuta ahora."
 }

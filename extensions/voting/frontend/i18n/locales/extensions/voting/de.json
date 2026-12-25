@@ -176,10 +176,19 @@
   "package_others": "Seine Seiten und Bilder, jeweils durch ihre Prüfsumme festgelegt: {count} Dateien.",
   "package_unreadable": "Das Paket kann nicht angezeigt werden: {reason}",
   "package_invalid": "Das ist kein Paket, das das Realm installiert.",
+  "address_unsupported": "Dieses Realm muss aktualisiert werden, bevor es ein Paket von einer Adresse installieren kann. Bis dahin installiert es nicht, was an dieser Adresse liegt.",
   "seal_yes": "Die Prüfsumme trägt ein Siegel: {by}, dem dieses Realm vertraut, bürgt für sie.",
   "seal_no": "Die Prüfsumme trägt kein Siegel, und diese Installation braucht keines: {reason}",
   "seal_missing": "Die Prüfsumme trägt kein Siegel, und dieses Realm verlangt eines: Die Installation würde abgelehnt. {reason}",
+  "seal_unknown": "Die Prüfsumme trägt kein Siegel. Dieses Realm verlangt eines, außer für die Änderungsliste eines Codex aus Ebenen, und diese Seite hat nicht gelesen, was es ist. {reason}",
   "install_done": "Installiert: {installed}",
   "install_failed": "Die Installation ist fehlgeschlagen: {reason}",
-  "install_waits": "Die Installation wartet: Sie ist bereit oder nach einer Aktualisierung des Realms angehalten."
+  "install_waits": "Die Installation wartet: Sie ist bereit oder nach einer Aktualisierung des Realms angehalten.",
+  "install_address": "Adresse",
+  "install_checksum": "Prüfsumme",
+  "install_name": "Name",
+  "install_version": "Version",
+  "install_decides": "Wer entscheidet",
+  "install_whole_realm": "Das ganze Realm",
+  "install_replaces": "Ersetzt {name} {version}, das das Realm jetzt ausführt."
 }

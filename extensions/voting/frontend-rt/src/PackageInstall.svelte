@@ -1,19 +1,26 @@
 <script lang="ts">
 	import { t } from './lib/i18n';
-	import { MAX_CODE, codeFiles, fetchPinned, packageInfo, type PackageFile, type PackageInfo } from '../../../_shared/frontend/packages.ts';
+	import { MAX_CODE, codeFiles, fetchPinned, type Kind, type PackageFile, type PackageInfo } from '../../../_shared/frontend/packages.ts';
 
 	/**
 	 * What an install by address and checksum brings when it is a package: an extension, or a single-file codex. The files its
 	 * list pins, and the code the realm would run, read from the address and checked against the list's checksums.
 	 */
-	let { files }: { files: PackageFile[] } = $props();
+	let {
+		files,
+		info,
+		kind,
+	}: {
+		files: PackageFile[];
+		/** What the package's manifest says it is; null while it is being read. */
+		info: PackageInfo | null;
+		/** What the action installs it as, whatever the manifest says. */
+		kind: Kind;
+	} = $props();
 
-	let info = $state<PackageInfo | null>(null);
 	let shown = $state<Record<string, { text: string } | { error: string } | 'loading'>>({});
 	let code = $derived(codeFiles(files));
 	let others = $derived(files.length - code.length);
-
-	const read = (file: PackageFile) => fetchPinned(file.url, file.sha256, MAX_CODE);
 
 	async function toggle(file: PackageFile) {
 		if (file.path in shown) {
@@ -22,19 +29,14 @@
 			return;
 		}
 		shown = { ...shown, [file.path]: 'loading' };
-		const fetched = await read(file);
+		const fetched = await fetchPinned(file.url, file.sha256, MAX_CODE);
 		shown = { ...shown, [file.path]: fetched.ok ? { text: fetched.text } : { error: t(`fetch_${fetched.reason}`) } };
 	}
-
-	$effect(() => {
-		const manifest = files.find((file) => file.path === 'manifest.json');
-		if (manifest) void read(manifest).then((fetched) => (info = fetched.ok ? packageInfo(fetched.text) : null));
-	});
 </script>
 
 <div class="space-y-3" data-testid="package-install">
 	{#if info}
-		<p class="text-sm text-gray-900" data-testid="package-what">{t(`package_${info.kind}`, { name: info.name, version: info.version })}</p>
+		<p class="text-sm text-gray-900" data-testid="package-what">{t(`package_${kind}`, { name: info.name, version: info.version })}</p>
 	{/if}
 	<h4 class="text-sm font-semibold text-gray-900">{t('package_code')}</h4>
 	<ul class="divide-y divide-gray-100 text-sm" data-testid="package-files">
