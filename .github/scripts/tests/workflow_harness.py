@@ -5,7 +5,8 @@ runner, in a clone of a throwaway repository whose `origin` is a local bare
 repository, so pushes land there and nothing reaches GitHub. The jobs run in file
 order, each in its own clone, as on runners of their own: one job sees another's
 files only through actions/upload-artifact and actions/download-artifact, which
-copy them through a directory of the run. Other steps that `uses:` an action are
+copy them through a directory of the run (by name, or by the id an upload
+returns); `after_job` may change an artifact between jobs. Other steps that `uses:` an action are
 skipped (the clone stands in for actions/checkout). `gh`, `realms`, `pip`, `pipx`,
 `npm`, `npx` and `node` are stubs that log their calls; the `gh` stub
 records each release it is asked to create and, like GitHub for a draft, makes no
@@ -27,7 +28,7 @@ REPO = "smart-social-contracts/realms-extensions"
 REAL_GIT = shutil.which("git")
 
 _EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}", re.S)
-_CONTEXT = re.compile(r"\b(?:github|steps|needs|secrets|vars|env|inputs)(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
+_CONTEXT = re.compile(r"\b(?:github|steps|needs|runner|secrets|vars|env|inputs)(?:\.[A-Za-z_][A-Za-z0-9_-]*)+")
 
 
 def git(cwd, *args, env=None):
@@ -162,21 +163,25 @@ class Workspace:
 
     # --- a workflow run ------------------------------------------------------
 
-    def run(self, workflow, inputs, job=None, skip=("Install dependencies",), only=None, stubs=True):
-        """Run the workflow's jobs (job: only that one); only: just the steps of these names."""
+    def run(self, workflow, inputs, job=None, skip=("Install dependencies",), only=None, stubs=True, after_job=None):
+        """Run the workflow's jobs (job: only that one); only: just the steps of these names; after_job(job_id, run)
+        is called once each job has passed."""
         self.runs += 1
         run_dir = self.root / f"run{self.runs}"
         (run_dir / "logs").mkdir(parents=True)
-        return Run(self, self.workflow_dir / workflow, run_dir, inputs, job, skip, only, stubs).execute()
+        return Run(self, self.workflow_dir / workflow, run_dir, inputs, job, skip, only, stubs, after_job).execute()
 
 
 class Run:
-    def __init__(self, workspace, workflow_path, run_dir, inputs, job, skip, only=None, stubs=True):
+    def __init__(self, workspace, workflow_path, run_dir, inputs, job, skip, only=None, stubs=True, after_job=None):
         self.w = workspace
         self.run_dir = run_dir
         self.logs = run_dir / "logs"
-        self.artifacts = run_dir / "artifacts"
+        self.artifacts = run_dir / "artifacts"  # one directory per upload, named by its id
+        self.artifact_names = {}  # id: name
+        self.after_job = after_job
         self.ws = None   # the clone of the job running, then of the last job run
+        self.temp = None  # runner.temp of the job running
         self.sha = None  # the commit the run started on (github.sha)
         self.inputs = {k: str(v).lower() if isinstance(v, bool) else str(v) for k, v in inputs.items()}
         self.skip = skip
@@ -206,6 +211,8 @@ class Run:
             return self.outputs.get(parts[1], {}).get(parts[3], "")
         if parts[0] == "needs" and parts[2] == "outputs":
             return self.needs[parts[1]].get(parts[3], "")
+        if path == "runner.temp":
+            return str(self.temp)
         if parts[0] == "secrets":
             return "secret"
         if parts[0] == "vars":  # no repository variables are set
@@ -235,6 +242,8 @@ class Run:
     def execute(self):
         for job_id, job in self.jobs.items():
             self.ws = self.run_dir / job_id
+            self.temp = self.run_dir / f"{job_id}-temp"  # outside the checkout, as on a runner
+            self.temp.mkdir()
             git(self.run_dir, "clone", "-q", str(self.w.origin), str(self.ws))
             if self.sha is None:
                 self.sha = git(self.ws, "rev-parse", "HEAD")
@@ -247,6 +256,8 @@ class Run:
             if not self.ok:
                 break
             self.needs[job_id] = {k: self.substitute(v) for k, v in (job.get("outputs") or {}).items()}
+            if self.after_job:
+                self.after_job(job_id, self)
         return self
 
     def run_steps(self, job_id, steps):
@@ -255,7 +266,7 @@ class Run:
         env_base.update(
             PATH=f"{self.w.bin}:{os.environ['PATH']}" if self.stubs else os.environ["PATH"],
             REAL_GIT=REAL_GIT, STUB_LOG=str(self.logs),
-            STUB_ORIGIN=str(self.w.origin), GITHUB_WORKSPACE=str(self.ws),
+            STUB_ORIGIN=str(self.w.origin), GITHUB_WORKSPACE=str(self.ws), RUNNER_TEMP=str(self.temp),
             GITHUB_REPOSITORY=REPO, GITHUB_SHA=self.sha,
             GITHUB_STEP_SUMMARY=str(self.logs / "summary.md"),
             GIT_AUTHOR_NAME="runner", GIT_AUTHOR_EMAIL="runner@example.com",
@@ -297,14 +308,35 @@ class Run:
             return True
         params = {k: self.substitute(v) for k, v in (step.get("with") or {}).items()}
         if action == "actions/upload-artifact":
-            return self.upload(params)
-        shutil.copytree(self.artifacts / params["name"], self.ws / params.get("path", "."), dirs_exist_ok=True)
+            return self.upload(params, step.get("id"))
+        dest = self.ws / params.get("path", ".")  # an absolute path stays as it is
+        if "artifact-ids" in params:
+            ids = params["artifact-ids"].replace(",", " ").split()
+            if not ids or any(i not in self.artifact_names for i in ids):
+                self.output += f"\ndownload-artifact: no artifact with id {params['artifact-ids']!r}"
+                return False
+        else:
+            ids = [i for i, n in self.artifact_names.items() if n == params["name"]][-1:]
+        for i in ids:
+            # By id, v4 puts each artifact in a directory named after it, unless merge-multiple is set.
+            into = dest if "artifact-ids" not in params or params.get("merge-multiple", "").lower() == "true" \
+                else dest / self.artifact_names[i]
+            shutil.copytree(self.artifacts / i, into, dirs_exist_ok=True)
         return True
 
-    def upload(self, params):
+    def artifact(self, name):
+        """The directory of the last artifact uploaded under this name."""
+        return self.artifacts / [i for i, n in self.artifact_names.items() if n == name][-1]
+
+    def upload(self, params, step_id=None):
         """Keep each file of `path` at its path in the workspace, as GitHub does when the paths' common
-        ancestor is the workspace root."""
-        store = self.artifacts / params["name"]
+        ancestor is the workspace root. The step's output artifact-id names the upload."""
+        artifact_id = str(len(self.artifact_names) + 1)
+        self.artifact_names[artifact_id] = params["name"]
+        if step_id:
+            self.outputs.setdefault(step_id, {})["artifact-id"] = artifact_id
+        store = self.artifacts / artifact_id
+        store.mkdir(parents=True)
         for pattern in params["path"].split():
             found = list(self.ws.glob(pattern.rstrip("/")))
             if not found and params.get("if-no-files-found") == "error":

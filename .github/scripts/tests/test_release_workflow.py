@@ -245,13 +245,21 @@ def blob(w, ref, path):
                           check=True, capture_output=True).stdout
 
 
+SET_MANIFEST_FIELD = (
+    "python -c 'import json, sys; p = sys.argv[1]; d = json.load(open(p)); d[sys.argv[2]] = sys.argv[3]; "
+    "json.dump(d, open(p, \"w\"), indent=2)'"
+)
+
+
 def test_screenshots_reach_the_release_commit(w):
     capture_runs(w, 'for ext; do mkdir -p "extensions/$ext/screenshots"; '
-                    'printf "\\211PNG\\r\\n\\032\\n%s\\0" "$ext" > "extensions/$ext/screenshots/home.png"; done')
+                    'printf "\\211PNG\\r\\n\\032\\n%s\\0" "$ext" > "extensions/$ext/screenshots/home.png"; '
+                    f'{SET_MANIFEST_FIELD} "extensions/$ext/manifest.json" screenshots home.png; done')
     ok(release(w, "patch"))
     main = w.main_sha()
     for ext in "ab":
         assert blob(w, main, f"extensions/{ext}/screenshots/home.png") == b"\x89PNG\r\n\x1a\n" + ext.encode() + b"\0"
+        assert json.loads(w.show(main, f"extensions/{ext}/manifest.json"))["screenshots"] == "home.png"
     assert w.version_at(main, "a") == "1.0.1"
 
 
@@ -264,7 +272,9 @@ def test_screenshots_reach_the_release_commit(w):
      "extensions/a/screenshots/s.png"),  # not a plain file
     ("mkdir -p extensions/a/screenshots; echo x > extensions/a/screenshots/s.png; chmod +x extensions/a/screenshots/s.png",
      "extensions/a/screenshots/s.png"),
-], ids=["code", "outside-extensions", "unbumped-extension", "symlink", "executable"])
+    (f"{SET_MANIFEST_FIELD} extensions/a/manifest.json entry other.py; git add extensions/a/manifest.json",
+     "extensions/a/manifest.json"),  # a field other than the version and the screenshots
+], ids=["code", "outside-extensions", "unbumped-extension", "symlink", "executable", "manifest-field"])
 def test_a_release_commit_beyond_the_bumps_is_refused(w, tamper, path):
     capture_runs(w, tamper)
     main, tags = w.main_sha(), w.tags()
@@ -279,10 +289,45 @@ def test_an_asset_beyond_the_zips_is_refused(w):
     capture_runs(w, "mkdir -p releases; echo x > releases/install.sh")
     main, tags = w.main_sha(), w.tags()
     run = release(w, "patch")
-    assert not run.ok and run.failed_step == "Check the assets the build handed over", run.output
-    assert "> f install.sh" in run.output, run.output
+    assert not run.ok and run.failed_step == "Check what the build handed over", run.output
+    assert "> f releases/install.sh" in run.output, run.output
     assert w.main_sha() == main and w.tags() == tags, "a refused run changes nothing"
     assert not run.releases()
+
+
+@pytest.mark.parametrize("extra", [".git/hooks/pre-commit", ".github/scripts/extension_versions.py"])
+def test_an_artifact_with_other_files_is_refused(w, extra):
+    """Files the artifact holds beyond the release's never reach the release job's checkout."""
+    marker = w.root / "hook-ran"
+
+    def tamper(job_id, run):
+        if job_id == "build":
+            f = run.artifact("release-files") / extra
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"#!/bin/sh\ntouch {marker}\n")
+            f.chmod(0o755)
+
+    main, tags = w.main_sha(), w.tags()
+    run = w.run(RELEASE, {"release_type": "patch", "create_github_release": True, "capture_screenshots": True},
+                after_job=tamper)
+    assert not run.ok and run.failed_step == "Check what the build handed over", run.output
+    assert f"> f {extra}" in run.output, run.output
+    assert run.ws.name == "release"
+    assert not (run.ws / extra).exists() or (run.ws / extra).read_text() != f"#!/bin/sh\ntouch {marker}\n"
+    assert not marker.exists()
+    assert w.main_sha() == main and w.tags() == tags, "a refused run changes nothing"
+    assert not run.releases()
+
+
+def test_the_release_job_takes_the_build_jobs_upload_by_id(w):
+    """An artifact uploaded later under the same name is not the one the release job takes."""
+    def reupload(job_id, run):
+        if job_id == "build":
+            run.upload({"name": "release-files", "path": "version_summary.txt"})
+
+    ok(w.run(RELEASE, {"release_type": "patch", "create_github_release": True, "capture_screenshots": True},
+             after_job=reupload))
+    assert w.version_at(w.main_sha(), "a") == "1.0.1"
 
 
 # --- the workflow file -----------------------------------------------------------

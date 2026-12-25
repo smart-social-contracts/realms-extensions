@@ -66,6 +66,9 @@ jobs:
       release_tag: ${{ steps.bump_versions.outputs.release_tag }}
       candidate_commit: ${{ steps.bump_versions.outputs.candidate_commit }}
       candidate_tag: ${{ steps.bump_versions.outputs.candidate_tag }}
+      # The release job takes the files by this id, not by their name: an artifact uploaded again under the same
+      # name has another id.
+      release_files_id: ${{ steps.release_files.outputs.artifact-id }}
 
     steps:
     - name: Checkout repository
@@ -310,9 +313,9 @@ jobs:
         # The release job commits exactly what is staged here, the files the zips were packaged from.
         git diff --cached --binary > release-commit.patch
 
-    # Paths kept as they are in this workspace (their common ancestor is its root), so the release job finds them
-    # where the build left them.
+    # Paths kept as they are in this workspace (their common ancestor is its root).
     - name: Upload the release files
+      id: release_files
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: release-files
@@ -335,25 +338,37 @@ jobs:
       with:
         fetch-depth: 0
 
+    # By the id of the build job's upload, into a directory outside the checkout. merge-multiple puts the files in
+    # that directory itself; without it, v4 puts an artifact downloaded by id in a directory named after it.
     - name: Download the release files
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
       with:
-        name: release-files
+        artifact-ids: ${{ needs.build.outputs.release_files_id }}
+        path: ${{ runner.temp }}/handed-over
+        merge-multiple: true
 
-    # The release takes from the build job only what a release is made of: one zip per extension here, and in the
-    # next step a commit that changes only the bumped extensions' manifests and screenshots. Both are checked
-    # before anything is pushed.
-    - name: Check the assets the build handed over
-      env:
-        EXTENSIONS: ${{ needs.build.outputs.extensions }}
+    # The release takes from the build job only what a release is made of: the two version lists, the release
+    # commit, and one zip per extension of this checkout, as plain files, and nothing else. Only then are they
+    # copied into the checkout. The next step checks that the commit changes only the bumped extensions'
+    # manifests and screenshots. Both checks run before anything is pushed.
+    - name: Check what the build handed over
       run: |
-        EXPECTED=$(jq -r '.[] | "f \(.).zip"' <<< "$EXTENSIONS" | sort)
-        FOUND=$(find releases -mindepth 1 -printf '%y %P\n' | sort)
+        HANDED="$RUNNER_TEMP/handed-over"
+        EXTENSIONS=$(find ./extensions -maxdepth 2 -name manifest.json -type f | sed 's|^./extensions/||; s|/manifest.json$||')
+        EXPECTED=$(
+          printf '%s\n' 'd releases' 'f release-commit.patch' 'f version_changes.txt' 'f version_summary.txt'
+          for ext in $EXTENSIONS; do echo "f releases/$ext.zip"; done
+        )
+        EXPECTED=$(sort <<< "$EXPECTED")
+        FOUND=$(cd "$HANDED" && find . -mindepth 1 -printf '%y %P\n' | sort)
         if [ "$FOUND" != "$EXPECTED" ]; then
-          echo "::error::releases/ must hold one zip per extension, as plain files, and nothing else"
+          echo "::error::the build hands over version_changes.txt, version_summary.txt, release-commit.patch and one zip per extension in releases/, as plain files, and nothing else"
           diff <(echo "$EXPECTED") <(echo "$FOUND") || true
           exit 1
         fi
+        mkdir releases
+        cp -- "$HANDED"/releases/*.zip releases/
+        cp -- "$HANDED/version_changes.txt" "$HANDED/version_summary.txt" "$HANDED/release-commit.patch" .
 
     - name: Commit and push version bumps
       id: commit
@@ -374,15 +389,22 @@ jobs:
           git apply --index release-commit.patch
 
           # Only the manifests and screenshots of the extensions this run bumped, as plain files (a screenshot
-          # may also be removed); anything else refuses the run before it commits.
+          # may also be removed), and a manifest only in its version and its screenshots; anything else refuses
+          # the run before it commits.
           CHANGED_IDS=$(awk -F'|' '$1 !~ /^#/ && $4 == "changed" {print $1}' version_changes.txt)
           REFUSED=""
           while IFS=$'\t' read -r meta path; do
             mode=$(cut -d' ' -f2 <<< "$meta")
             if [[ "$path" =~ ^extensions/([^/]+)/(manifest\.json|screenshots/.+)$ ]] \
-                && grep -qxF -- "${BASH_REMATCH[1]}" <<< "$CHANGED_IDS" \
-                && { [ "$mode" = 100644 ] || { [ "$mode" = 000000 ] && [ "${BASH_REMATCH[2]}" != manifest.json ]; }; }; then
-              continue
+                && grep -qxF -- "${BASH_REMATCH[1]}" <<< "$CHANGED_IDS"; then
+              if [ "${BASH_REMATCH[2]}" = manifest.json ]; then
+                [ "$mode" = 100644 ] \
+                  && [ "$(git show "HEAD:$path" | jq -S 'del(.version, .screenshots)')" \
+                       = "$(git show ":$path" | jq -S 'del(.version, .screenshots)')" ] \
+                  && continue
+              elif [ "$mode" = 100644 ] || [ "$mode" = 000000 ]; then
+                continue
+              fi
             fi
             REFUSED="$REFUSED $path"
           done < <(git diff --cached --raw --no-renames)
