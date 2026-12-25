@@ -3,7 +3,7 @@ name: Release Workflow Test
 # The release workflow runs by hand, rarely; it once stayed broken for a year
 # unnoticed. These dry runs execute its own steps against a throwaway repository
 # with a local origin (nothing reaches GitHub), for patch/minor/major, release
-# candidates and finals, plus publish-to-registry's refusal of candidates.
+# candidates and finals.
 
 on:
   push:
@@ -11,13 +11,11 @@ on:
     paths:
       - '.github/scripts/**'
       - '.github/workflows/extensions-release.yml'
-      - '.github/workflows/publish-to-registry.yml'
       - '.github/workflows/release-workflow-test.yml'
   pull_request:
     paths:
       - '.github/scripts/**'
       - '.github/workflows/extensions-release.yml'
-      - '.github/workflows/publish-to-registry.yml'
       - '.github/workflows/release-workflow-test.yml'
 
 permissions:
@@ -37,7 +35,6 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color -shellcheck= \
             .github/workflows/extensions-release.yml \
-            .github/workflows/publish-to-registry.yml \
             .github/workflows/release-workflow-test.yml
 
       - name: Dry runs and version tests
