@@ -16,6 +16,21 @@ on:
   workflow_dispatch:
 
 jobs:
+  page:
+    name: Page tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the page from its lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: extensions/vault/frontend-rt
+      - name: What the page says of a payment, its recipient and its amount
+        run: npm test
+        working-directory: extensions/vault/frontend-rt
+
   lint-and-unit-tests:
     name: Linting & Unit Tests
     runs-on: ubuntu-24.04
