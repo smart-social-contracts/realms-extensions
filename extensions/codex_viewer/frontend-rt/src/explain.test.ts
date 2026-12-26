@@ -1,80 +1,32 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { citedLegislation, explainQuestion, MOST_CITATION_CHARS, MOST_CITATIONS } from './explain.ts';
+import { readFileSync } from 'node:fs';
+import { explainQuestion } from './explain.ts';
 
-describe('citedLegislation', () => {
-	it('reads the legislation a chapter cites, in order and without repeats', () => {
-		const code = [
-			'class DataProtection(above("data_protection")):',
-			'    @rule(legislation="GDPR Art. 5")',
-			'    def minimise(self): ...',
-			"    @rule(legislation='GDPR Art. 6')",
-			'    @rule(legislation="GDPR Art. 5")',
-			'    def lawful(self): ...',
-		].join('\n');
-
-		assert.deepEqual(citedLegislation(code), ['GDPR Art. 5', 'GDPR Art. 6']);
+describe("what a chapter says stays out of the member's question", () => {
+	it('names no citation of the chapter in the question', () => {
+		const question = explainQuestion({
+			file: 'eu/data_protection.py',
+			layer: 'eu',
+			standing: 'runs',
+			// What a caller from before passed: the chapter's own `legislation="…"` texts.
+			legislation: ['GDPR Art. 5'],
+		} as any);
+		assert.equal(question, 'Explain eu/data_protection.py (layer eu, runs here): what it allows, what it forbids, and why.');
 	});
 
-	it("cuts a citation long enough to push the question's own words out", () => {
-		// The citation is written in the chapter, so its length is the chapter author's; the question is the
-		// reader's voice, and the portal cuts the whole message at 2,000 characters.
-		const long = 'Ley ' + 'muy largo '.repeat(500);
-		const [cited] = citedLegislation(`@rule(legislation="${long}")`);
-
-		assert.equal(cited.length, MOST_CITATION_CHARS);
-		assert.ok(cited.endsWith('…'));
-		assert.ok(long.startsWith(cited.slice(0, -1)));
-
-		const question = explainQuestion({ file: 'eu/es/tax.py', layer: 'eu/es', standing: 'runs', legislation: [cited] });
-		assert.ok(question.length < 300);
-		assert.match(question, /what it allows, what it forbids, and why\.$/);
-	});
-
-	it('never cuts a citation in the middle of a character', () => {
-		// Cut by code point: half of a surrogate pair would travel to the assistant's backend inside the question,
-		// and some OpenAI-compatible backends refuse a request that holds a lone surrogate.
-		const [cited] = citedLegislation(`@rule(legislation="${'L'.repeat(78)}𝔸 and more")`);
-
-		assert.equal(Array.from(cited).length, MOST_CITATION_CHARS);
-		assert.ok(cited.endsWith('…'));
-		assert.ok(cited.isWellFormed());
-	});
-
-	it('writes a citation on one line, whatever spacing it was written with', () => {
-		// A citation cannot hold a newline: the `legislation="…"` match stops at one, so it is never found at all.
-		// Runs of spaces and tabs can be in one, and the question is one line of the reader's own voice.
-		assert.deepEqual(citedLegislation('@rule(legislation="Ley 7/1985,\t  Art. 25")'), ['Ley 7/1985, Art. 25']);
-		assert.deepEqual(citedLegislation('@rule(legislation="Ley 7/1985,\n   Art. 25")'), []);
-	});
-
-	it('stops at the few it names', () => {
-		const code = ['a', 'b', 'c', 'd', 'e']
-			.map((letter) => `@rule(legislation="Law ${letter}")`)
-			.join('\n');
-
-		assert.equal(citedLegislation(code).length, MOST_CITATIONS);
-		assert.deepEqual(citedLegislation(code, 2), ['Law a', 'Law b']);
-	});
-
-	it('finds nothing in a chapter that cites nothing', () => {
-		assert.deepEqual(citedLegislation('def allow(): return True'), []);
-		assert.deepEqual(citedLegislation(''), []);
-		assert.deepEqual(citedLegislation('legislation = None'), []);
+	it('leaves the chapter text, citations and all, to the context the assistant reads as the chapter', () => {
+		const source = readFileSync(new URL('./CodexViewer.svelte', import.meta.url), 'utf8');
+		assert.doesNotMatch(source, /citedLegislation|legislation: /);
+		assert.match(source, /context: \{\s*text,/);
 	});
 });
 
 describe('explainQuestion', () => {
-	it('asks about the whole chapter by its file, its layer and what it cites', () => {
+	it('asks about the whole chapter by its file and its layer', () => {
 		assert.equal(
-			explainQuestion({
-				file: 'eu/data_protection.py',
-				layer: 'eu',
-				standing: 'runs',
-				legislation: ['GDPR Art. 5', 'GDPR Art. 6'],
-			}),
-			'Explain eu/data_protection.py (layer eu, runs here; cites GDPR Art. 5, GDPR Art. 6): ' +
-				'what it allows, what it forbids, and why.',
+			explainQuestion({ file: 'eu/data_protection.py', layer: 'eu', standing: 'runs' }),
+			'Explain eu/data_protection.py (layer eu, runs here): what it allows, what it forbids, and why.',
 		);
 	});
 
