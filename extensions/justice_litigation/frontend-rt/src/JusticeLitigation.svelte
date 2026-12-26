@@ -15,6 +15,7 @@
 		readersSentence,
 		type Court,
 	} from './readers';
+	import { myDisputes } from './mine';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -402,22 +403,12 @@
 		return { description: '', is_private: true, locked: true };
 	}
 
-	// A member's own disputes: the dispute scopes they hold a key at, each read in full.
+	// A member's own disputes, filed or answered for, with or without a description: the key is only for reading it.
 	async function loadMine() {
 		const me = meId || principal;
-		if (!me) return [];
-		const prefix = disputeScope(me, '');
-		const ids: string[] = [];
-		let from: number | null = 1;
-		for (let i = 0; from != null && i < 10; i++) {
-			const res = await read('crypto_scopes', { from, count: 500 });
-			for (const s of (res?.scopes ?? []) as string[]) {
-				if (typeof s === 'string' && s.startsWith(prefix)) ids.push(s.slice(prefix.length));
-			}
-			from = typeof res?.next === 'number' ? res.next : null;
-		}
-		const found = await Promise.all(ids.map((id) => read('dispute_get', { dispute: id })));
-		return found.filter((r) => r?.dispute).map((r) => toRow(r.dispute));
+		const raw = (name: string, args: Record<string, unknown>) =>
+			Promise.resolve(ctx.read(name, args)).catch((e: any) => ({ ok: false, error: e?.message ?? String(e) }));
+		return (await myDisputes(raw, me ? disputeScope(me, '') : '', MAX_ROWS)).map(toRow);
 	}
 
 	function canVerdict(lit: any) {

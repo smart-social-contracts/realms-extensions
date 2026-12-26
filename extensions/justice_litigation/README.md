@@ -63,7 +63,9 @@ chosen court. A court that was not chosen cannot read the description. The page 
 filing. If nobody is left besides the member, or the realm has no operating court, or its version has no `court_list`,
 the description cannot be sent privately and the dispute is filed without one.
 
-The title stays visible to the parties and to whoever the realm lets list disputes.
+The title stays visible to the parties and to whoever the realm lets list disputes. **My Litigations** lists the disputes
+a member filed or answers for, with or without a description (`dispute_list_mine`; a realm without it lists only those
+whose description the member holds a key to).
 
 > **Note for realm admins:** The admin profile lets you **list all cases** and manage verdicts, but it does **not**
 > automatically grant access to every case's encrypted content. You only decrypt a description if your principal was
@@ -86,7 +88,7 @@ Alice files a private litigation against Carol titled *"Contract breach over unp
 |--------|-------------------|---------------------------|
 | Alice | Yes (submitter) | Yes — decrypts in browser |
 | Bob | Yes (Justice dept) | Yes — decrypts in browser |
-| Carol | No (not submitter / justice / admin list view) | No |
+| Carol | Yes (defendant) | Title only: the description is not encrypted for her |
 | Dave | Yes (admin list view) | **No** — UI shows *"Encrypted — no access"* |
 
 Dave still sees metadata such as case ID `DEMO-2026-0001`, status, requester, defendant, and date — but not the encrypted narrative.
@@ -95,7 +97,7 @@ Dave still sees metadata such as case ID `DEMO-2026-0001`, status, requester, de
 flowchart TB
   Alice["Alice · submitter<br/>List: Yes · Content: Yes"]
   Bob["Bob · Justice department<br/>List: Yes · Content: Yes"]
-  Carol["Carol · defendant<br/>List: No · Content: No"]
+  Carol["Carol · defendant<br/>List: Yes · Content: No"]
   Dave["Dave · realm admin<br/>List: Yes · Content: No"]
 
   classDef allowed fill:#ecfdf5,stroke:#059669,color:#065f46;
