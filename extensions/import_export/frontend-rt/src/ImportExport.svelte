@@ -17,7 +17,7 @@
 		type LetterJobState,
 		type MintedLetter,
 	} from './letterJob.ts';
-	import { letterJoinUrlFromWindow } from './letterJoinUrl.ts';
+	import { letterJoinPreview, letterJoinUrlFromWindow } from './letterJoinUrl.ts';
 	import {
 		DEFAULT_LETTER_SETTINGS,
 		isDemoRealm,
@@ -382,10 +382,33 @@
 		return !error;
 	}
 
+	/** The address the letters' links point to, from the realm's portal_url or this page's own location. */
+	const joinPreview = letterJoinPreview();
+
+	/** Whether the admin confirms the address the letters' links and QR codes point to, before any code is made. */
+	async function joinAddressConfirmed(): Promise<boolean> {
+		const body = `Each letter's link and QR code will point to ${joinPreview}, with the letter's own one-use code. Generate the letters?`;
+		if (typeof ctx.openModal !== 'function') return globalThis.confirm?.(body) ?? false;
+		try {
+			const { actionId } = await ctx.openModal({
+				title: 'Generate registration letters',
+				body,
+				actions: [
+					{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
+					{ id: 'generate', label: 'Generate', tone: 'primary' },
+				],
+			});
+			return actionId === 'generate';
+		} catch {
+			return false;
+		}
+	}
+
 	async function startLetterJob() {
 		if (!settingsAreUsable()) return;
 		const source = parseLetterSource();
 		if (!source) return;
+		if (!(await joinAddressConfirmed())) return;
 		const job = emptyJob(source.rows, source.fingerprint, { ...letterSettings });
 		job.minted = keptLetters(job.rows, letterJob ?? savedLetterJob);
 		await runLetterJob(job);
@@ -398,6 +421,7 @@
 			addToast('Nothing to resume — generate letters from the JSON first', 'error');
 			return;
 		}
+		if (!(await joinAddressConfirmed())) return;
 		if (citizenJson.trim()) {
 			const source = parseLetterSource();
 			if (source && source.fingerprint !== job.jsonFingerprint) {
@@ -691,6 +715,9 @@
 					verified as that person, so you vouch for them: it takes the right to review identities.
 					Codes are made in batches of {LETTER_BATCH} and each PDF is downloaded as its own file.
 					You can pause and resume: a person who already has a working code keeps it.
+				</p>
+				<p class="text-sm text-gray-500 mb-3" data-testid="letter-join-address">
+					The letters' links and QR codes point to <code class="break-all">{joinPreview}</code>.
 				</p>
 				<p class="text-sm text-gray-500 mb-3">
 					This browser keeps the names, addresses and codes until you clear the saved progress. The realm
