@@ -96,9 +96,11 @@ describe('rowDifferences', () => {
 describe('the page', () => {
 	const source = readFileSync(new URL('./PackageManager.svelte', import.meta.url), 'utf8');
 
-	it('confirms every install from the registry before it calls the realm', () => {
+	it('confirms every install from the registry before it asks the realm', () => {
 		const install = source.slice(source.indexOf('async function installFromRegistry'));
-		assert.ok(install.indexOf('confirmInstall(') < install.indexOf("ctx.backend.run('extension_install'"));
+		const confirmed = install.indexOf('const shown = await confirmInstall(');
+		assert.ok(confirmed > 0 && confirmed < install.indexOf('if (!shown) return;'));
+		assert.ok(install.indexOf('if (!shown) return;') < install.indexOf('await install('));
 		assert.doesNotMatch(source, /confirm\(\s*`Update/);
 	});
 });

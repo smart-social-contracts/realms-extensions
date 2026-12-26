@@ -24,6 +24,7 @@ let page: ReturnType<typeof mount>;
 let ran: [string, any][];
 let jobReads: string[];
 let toasts: [string, string][];
+let dialogs: { title: string; body: string }[];
 
 interface World {
 	permissions?: string[];
@@ -36,6 +37,8 @@ interface World {
 	updateRules?: unknown;
 	/** The realm is of release 0.8.2: it takes no address, and knows no `install_job`, `package_seal` or update rules. */
 	earlier?: boolean;
+	/** What the member answers the confirmation of an install from the registry. */
+	confirmWith?: 'install' | 'cancel';
 }
 
 async function open({
@@ -47,10 +50,15 @@ async function open({
 	seal = { sealed: true, by: 'market-id', reason: '', required: true },
 	updateRules = null,
 	earlier = false,
+	confirmWith = 'install',
 }: World = {}) {
 	ran = [];
 	jobReads = [];
 	toasts = [];
+	dialogs = [];
+	// What the realm runs once an install is done, as its own rows say: compared with what the confirmation showed.
+	const extensions: { id: string; version: string; manifest: Record<string, unknown> }[] = [];
+	let codex: { id: string; version: string } | null = null;
 	const served: Record<string, string> = {
 		[`${REGISTRY}/api/extensions`]: JSON.stringify([{ ext_id: 'hello', versions: ['1.0.0'], latest: '1.0.0', manifest: {} }]),
 		[`${REGISTRY}/api/codices`]: JSON.stringify(codices),
@@ -61,8 +69,8 @@ async function open({
 	vi.stubGlobal('fetch', async (url: string) => (url in served ? new Response(served[url]) : new Response('', { status: 404 })));
 	const replies: Record<string, (args: any) => any> = {
 		me: () => ({ ok: true, permissions }),
-		extension_list: () => ({ ok: true, extensions: [], next: null }),
-		codex_status: () => ({ ok: true, codex: null }),
+		extension_list: () => ({ ok: true, extensions, next: null }),
+		codex_status: () => ({ ok: true, codex }),
 		department_list: () => ({ ok: true, departments: [{ id: 'Realm', is_root: true }, { id: 'IT', is_root: false }], next: null }),
 		codex_update_rules: () => (updateRules ? { ok: true, rules: updateRules } : { ok: false }),
 		install_job: ({ job: id }) => (jobReads.push(id), id ? { ok: true, job: { id, ...job } } : { ok: false, error: "unknown InstallJob ''" }),
@@ -73,7 +81,14 @@ async function open({
 	const answer = async (name: string, args: any = {}) => {
 		if (!operations.includes(name)) throw new Error(`the realm refuses '${name}': the manifest does not declare it`);
 		if (earlier && LATER.includes(name)) return { ok: false, error: `unknown operation '${name}'` };
-		if (/^(extension|codex)_install$/.test(name)) return votes ? { ok: true, proposal: 'P-5' } : args.checksum ? { ok: true, job: 'J-1' } : { ok: true };
+		if (/^(extension|codex)_install$/.test(name)) {
+			if (votes) return { ok: true, proposal: 'P-5' };
+			if (job.status === 'done' || !args.checksum) {
+				if (name === 'extension_install') extensions.push({ id: args.extension, version: args.version, manifest: {} });
+				else codex = { id: `${args.codex}@${args.version}`, version: args.version };
+			}
+			return args.checksum ? { ok: true, job: 'J-1' } : { ok: true };
+		}
 		return replies[name]?.(args) ?? { ok: false, error: `unknown operation '${name}'` };
 	};
 	const ctx = {
@@ -81,6 +96,7 @@ async function open({
 		isAuthenticated: true,
 		userProfiles: ['admin'],
 		notify: (level: string, text: string) => toasts.push([level, text]),
+		openModal: async (dialog: { title: string; body: string }) => (dialogs.push(dialog), { actionId: confirmWith }),
 		backend: { read: answer, run: (name: string, args: any) => (ran.push([name, args]), answer(name, args)) },
 	};
 	target = document.body.appendChild(document.createElement('div'));
@@ -126,10 +142,20 @@ test('a package of the registry installs at once by the address and checksum of 
 });
 
 test('one published before packages had a list installs by name and version', async () => {
-	await open();
+	await open({ files: { [`${REGISTRY}/ext/hello/1.0.0/manifest.json`]: JSON.stringify({ id: 'hello', version: '1.0.0' }) } });
 	await press(/^Install$/);
 	await said(/Installed Hello/);
 	expect(installed()).toEqual([['extension_install', { extension: 'hello', version: '1.0.0' }]]);
+});
+
+test('a package of the registry is installed only once the member confirms what its manifest names', async () => {
+	await open({ files: hello.files, confirmWith: 'cancel' });
+	await press(/^Install$/);
+	await vi.waitFor(() => expect(dialogs).toHaveLength(1));
+	expect(dialogs[0].title).toBe('Install the extension hello v1.0.0?');
+	expect(dialogs[0].body).toMatch(/Package: hello\. Version: 1\.0\.0\./);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(installed()).toEqual([]);
 });
 
 test('the realm files the proposal of whoever holds the permission when it takes a vote, and the page says so', async () => {
