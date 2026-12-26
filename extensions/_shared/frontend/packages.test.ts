@@ -148,3 +148,44 @@ test('an address is one the realm fetches: https, printable ASCII, no user or pa
 		assert.equal(isHttps(bad), false, String(bad));
 	}
 });
+
+test('a package list is refused for exactly what the realm refuses, at every depth', () => {
+	const ok = listed([MANIFEST]);
+	assert.ok(readPackageList(ok, URL));
+	// `levels` - 1 objects inside the list's own object: the list nests `levels` deep.
+	const nested = (levels: number) => `${'{"n":'.repeat(levels - 1)}1${'}'.repeat(levels - 1)}`;
+	const refused = [
+		ok.replace('"format":1', '"format":1.0'),
+		ok.replace('"format":1', '"format":true'),
+		ok.replace('"format":1', '"format":1e0'),
+		ok.replace('"size":2', '"size":2.0'),
+		ok.replace('"size":2', '"size":0.2e1'),
+		ok.replace('"size":2', '"size":true'),
+		listed([MANIFEST], { note: 1e400 }).replace('null', '1e400'),
+		listed([MANIFEST]).replace('{"kind"', '{"x":1e400,"kind"'),
+		listed([MANIFEST]).replace('{"kind"', '{"x":{"a":1,"a":2},"kind"'),
+		listed([MANIFEST]).replace('{"kind"', '{"x":"\\ud800","kind"'),
+		listed([MANIFEST]).replace('{"kind"', `{"x":${nested(101)},"kind"`), // 101 levels with the list itself
+		listed([file('manifest.json', { sha256: 'A'.repeat(64) })]),
+		'NaN',
+		listed([MANIFEST]).replace('"size":2', '"size":NaN'),
+	];
+	for (const text of refused) assert.equal(readPackageList(text, URL), null, text);
+	const taken = [
+		listed([MANIFEST], { note: 1.5 }),
+		listed([MANIFEST]).replace('{"kind"', `{"x":${nested(100)},"kind"`), // 100 levels
+		listed([MANIFEST]).replace('{"kind"', '{"x":"\\ud83d\\ude00","kind"'),
+		listed([file('manifest.json', { size: 0 })]),
+	];
+	for (const text of taken) assert.ok(readPackageList(text, URL), text);
+});
+
+test('a manifest is refused for what the realm refuses of it, and read with a float elsewhere', () => {
+	const manifest = (extra: string) => `{"id": "hello", "version": "1.0"${extra}}`;
+	assert.equal(packageInfo(manifest('')).name, 'hello');
+	assert.equal(packageInfo(manifest(', "ratio": 0.5')).name, 'hello');
+	for (const extra of [', "x": {"y": 1, "y": 2}', ', "id": "other"', ', "big": 1e400', ', "s": "\\udc00"']) {
+		assert.equal(packageInfo(manifest(extra)), null, extra);
+	}
+	assert.equal(packageInfo('["id"]'), null);
+});

@@ -99,14 +99,20 @@
 						text: `${info.kind === 'codex' ? 'Codex' : 'Extension'} ${visibleText(info.name)}, version ${visibleText(info.version)}: ${files.length} files.`,
 					});
 				} else {
-					notes.push({ tone: 'bad', text: 'A package whose manifest does not say what it is, or cannot be read here.' });
+					notes.push({
+						tone: 'plain',
+						text: 'This page cannot read the package’s manifest, so it cannot say what the package is. The realm reads it again when it installs, and may still install it.',
+					});
 				}
 			} else if (found.text.includes('realms-gos/legislation-change')) {
 				isPackage = false;
 				kind = 'codex';
 				notes.push({ tone: 'good', text: 'The change list of a layered codex.' });
 			} else {
-				notes.push({ tone: 'bad', text: 'This is not a list the realm installs a package from, nor a layered codex’s change list.' });
+				notes.push({
+					tone: 'plain',
+					text: 'This page cannot read what is at the address as a package’s list or a layered codex’s change list. The realm reads it again when it installs, and may still install it.',
+				});
 			}
 		}
 		if (isChecksum(checksum)) {

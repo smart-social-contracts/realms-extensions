@@ -419,6 +419,8 @@ test('says what it approves though the page cannot read the address: the address
 	const { action } = packaged('extension_install', { id: 'hello', version: '1.0.0' }, { extension: 'hello', version: '1.0.0', department: 'IT' });
 	await open({ proposal: { ...proposal(action), department: 'IT' }, files: {}, installed: { hello: '0.9.0' } });
 	expect(text('change-failure')).toMatch(/^The package cannot be shown: The address could not be read from this browser/);
+	// What this page cannot read, the realm reads again: the page never says the install would fail for it.
+	expect(text('package-may-install')).toBe('The realm reads it again when the proposal runs, and may still install it.');
 	expect(text('install-facts')).toBe(`Address ${PACKAGE_URL} Checksum ${action.args.checksum} Name hello Version 1.0.0 Who decides IT`);
 	expect(text('install-replaces')).toBe('Replaces hello 0.9.0, which the realm runs now.');
 	expect(target.querySelector('[data-testid="legislation-change"] a')).toBeNull(); // the address is the proposer's: no link
@@ -459,7 +461,7 @@ test('says what the realm would install a package as, whatever its manifest says
 test('shows no package whose manifest names nothing the realm installs', async () => {
 	const { files, action } = packaged('codex_install', { version: '1.0.0', kind: 'codex' });
 	await open({ proposal: proposal(action), files, seal: { sealed: false, by: '', reason: 'nobody vouches', required: true } });
-	expect(text('change-failure')).toBe('The package cannot be shown: This is not a package the realm installs.');
+	expect(text('change-failure')).toBe('The package cannot be shown: This page cannot read what is at the address as a package.');
 	expect(text('seal')).toMatch(/this realm requires one: the install would be refused/); // it is a package all the same
 });
 
@@ -481,6 +483,7 @@ test('says a realm of an earlier release does not install what is at the address
 	const extension = packaged('extension_install', { id: 'hello', version: '1.0.0' }, { extension: 'voting', version: '6.6.6' });
 	await open({ proposal: proposal(extension.action), files: extension.files, earlier: true });
 	expect(text('change-failure')).toBe(UNSUPPORTED); // it installs voting 6.6.6 of its file registry, whatever is there
+	expect(text('package-may-install')).toBeNull();
 	expect(text('package-what')).toBeNull();
 	expect(text('install-facts')).toMatch(/ Name voting Version 6\.6\.6 /);
 	closePage();
@@ -511,7 +514,7 @@ test('says a layered codex needs no seal, and that a change list is no extension
 	expect(text('seal')).toBe('The checksum has no seal, and this install does not need one: nobody vouches');
 	closePage();
 	await open({ proposal: proposal({ ...codeAction(list), op: 'extension_install' }), files: { [CHANGE_LIST_URL]: list } });
-	expect(text('change-failure')).toBe('The package cannot be shown: This is not a package the realm installs.');
+	expect(text('change-failure')).toBe('The package cannot be shown: This page cannot read what is at the address as a package.');
 });
 
 test('says how the install went once the vote started it', async () => {

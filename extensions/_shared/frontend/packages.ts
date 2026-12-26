@@ -58,6 +58,77 @@ export function rejectRepeatedKeys(text: string): void {
 	}
 }
 
+/** The most levels of objects and arrays a package's list or manifest nests, the top-level one counting as 1. */
+export const MAX_DEPTH = 100;
+
+/** A number of a JSON text, where it stands (keys and indexes from the top) and how it is written. */
+export interface NumberAt {
+	path: (string | number)[];
+	lexeme: string;
+}
+
+const TOKEN = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\]:,]/g;
+const INTEGER = /^-?(?:0|[1-9]\d*)$/;
+
+/** Whether `text` holds a surrogate that is not half of a pair: no text, and no UTF-8 bytes to hash. */
+function loneSurrogate(text: string): boolean {
+	for (let i = 0; i < text.length; i++) {
+		const unit = text.charCodeAt(i);
+		if (unit >= 0xd800 && unit <= 0xdbff) {
+			const next = text.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) i++;
+			else return true;
+		} else if (unit >= 0xdc00 && unit <= 0xdfff) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * The numbers of the JSON text `text`, or an Error for what the realm refuses in a package's list and its manifest
+ * (docs/architecture/trust-and-registry.md, realms-gos): text that is not JSON (NaN and Infinity are not), a number that is
+ * not finite (1e400), a key given twice in one object, a lone surrogate in a string, more than MAX_DEPTH levels of
+ * objects and arrays. `JSON.parse` reads 1.0 as 1, so the numbers come with how they are written.
+ */
+export function scanJson(text: string): NumberAt[] {
+	JSON.parse(text);
+	type Frame = { keys: Set<string>; key: string; expectKey: boolean } | { index: number };
+	const open: Frame[] = [];
+	const numbers: NumberAt[] = [];
+	const here = () => open.map((frame) => ('keys' in frame ? frame.key : frame.index));
+	for (const [token] of text.matchAll(TOKEN)) {
+		const top = open[open.length - 1];
+		if (token === '{' || token === '[') {
+			if (open.length >= MAX_DEPTH) throw new Error(`nests deeper than ${MAX_DEPTH} levels`);
+			open.push(token === '{' ? { keys: new Set(), key: '', expectKey: true } : { index: 0 });
+		} else if (token === '}' || token === ']') {
+			open.pop();
+		} else if (token === ',') {
+			if (top && 'keys' in top) top.expectKey = true;
+			else if (top) top.index++;
+		} else if (token === ':') {
+			if (top && 'keys' in top) top.expectKey = false;
+		} else if (token.startsWith('"')) {
+			const value: string = JSON.parse(token);
+			if (loneSurrogate(value)) throw new Error('holds a lone surrogate');
+			if (top && 'keys' in top && top.expectKey) {
+				if (top.keys.has(value)) throw new Error(`repeats the key ${value}`);
+				top.keys.add(value);
+				top.key = value;
+			}
+		} else if (token !== 'true' && token !== 'false' && token !== 'null') {
+			if (!Number.isFinite(Number(token))) throw new Error(`${token} is no finite number`);
+			numbers.push({ path: here(), lexeme: token });
+		}
+	}
+	return numbers;
+}
+
+/** Whether the number at `path` of `numbers` is written as a whole number: 412, not 412.0 or 4.12e2. */
+const writtenWhole = (numbers: NumberAt[], path: (string | number)[]): boolean =>
+	numbers.some((n) => n.path.length === path.length && n.path.every((part, i) => part === path[i]) && INTEGER.test(n.lexeme));
+
 export type Fetched =
 	| { ok: true; text: string }
 	| { ok: false; reason: 'not_https' | 'unreachable' | 'too_large' | 'wrong_bytes' | 'not_text' };
@@ -149,23 +220,28 @@ const isPath = (path: unknown): path is string =>
 
 /**
  * The files a package's list in `text`, read from `url`, gives, or null when it is not one. It refuses what the realm
- * does (core/packages.py, parse), so that nobody votes on a package that could only fail.
+ * does (core/packages.py, parse, and the set in docs/architecture/trust-and-registry.md): what it cannot read, it does not
+ * show, and the realm reads it again.
  */
 export function readPackageList(text: string, url: string): PackageFile[] | null {
 	let data: any;
+	let numbers: NumberAt[];
 	try {
 		data = JSON.parse(text);
-		rejectRepeatedKeys(text);
+		numbers = scanJson(text);
 	} catch {
 		return null;
 	}
-	if (data?.kind !== 'realms-gos/package' || data.format !== 1 || !Array.isArray(data.files)) return null;
+	// `format` and each `size` are whole numbers as written: the realm takes 1.0, true or 412.0 for none.
+	if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+	if (data.kind !== 'realms-gos/package' || data.format !== 1 || !writtenWhole(numbers, ['format'])) return null;
+	if (!Array.isArray(data.files)) return null;
 	const listed: any[] = data.files;
 	const paths = new Set(listed.map((file) => file?.path));
-	if (/"size"\s*:\s*-?\d+[.eE]/.test(text)) return null; // the realm takes 412.0 for no size, `JSON.parse` for 412
 	if (listed.length > MAX_FILES || paths.size !== listed.length || !paths.has('manifest.json')) return null;
-	const sound = (file: any) =>
-		isPath(file?.path) && isText(file.sha256) && HEX_64.test(file.sha256) && Number.isInteger(file.size) && file.size >= 0;
+	const sound = (file: any, i: number) =>
+		file && typeof file === 'object' && !Array.isArray(file) && isPath(file.path) && isText(file.sha256) &&
+		HEX_64.test(file.sha256) && Number.isInteger(file.size) && file.size >= 0 && writtenWhole(numbers, ['files', i, 'size']);
 	if (!listed.every(sound)) return null;
 	const folder = url.split('?')[0].replace(/\/[^/]*$/, '');
 	return listed.map(({ path, sha256, size }) => ({ path, url: `${folder}/${path}`, sha256, size }));
@@ -192,6 +268,8 @@ const pythonTrue = (value: unknown): boolean =>
 export function packageInfo(text: string): PackageInfo | null {
 	try {
 		const manifest = JSON.parse(text);
+		scanJson(text); // what the realm refuses of a manifest, as of a list
+		if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
 		const given = (value: unknown): value is string => isText(value) && value !== '';
 		const codex = manifest.kind === 'codex';
 		const name = codex ? manifest.id : pythonTrue(manifest.id) ? manifest.id : manifest.name;

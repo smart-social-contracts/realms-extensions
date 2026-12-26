@@ -219,6 +219,19 @@ test('an address with a user or password, or not in ASCII, is refused before it 
 	await vi.waitFor(() => expect(target.querySelector('[data-testid="address-refused"]')).toBeNull());
 });
 
+test('what this page cannot read is not said to fail: the realm reads it again and may still install it', async () => {
+	const odd = 'https://pkg.example/odd/realms-package.json';
+	const text = JSON.stringify({ kind: 'realms-gos/package', format: 1, files: [], note: 'not one this page reads' });
+	await open({ files: { [odd]: text } });
+	await openAddress();
+	type('install-url', odd);
+	type('install-checksum', `sha256:${hexOf(text)}`);
+	await press(/^Check$/);
+	await notes(/This page cannot read what is at the address as a package’s list or a layered codex’s change list\. The realm reads it again when it installs, and may still install it\./);
+	expect(target.querySelector('[data-testid="address-notes"]')?.textContent).not.toMatch(/not a list the realm installs|cannot be installed|would fail/);
+	expect((target.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
 	await open({ files: hello.files, permissions: ['proposal.create'] });
 	await openAddress();
