@@ -229,7 +229,49 @@ test('what this page cannot read is not said to fail: the realm reads it again a
 	await press(/^Check$/);
 	await notes(/This page cannot read what is at the address as a package’s list or a layered codex’s change list\. The realm reads it again when it installs, and may still install it\./);
 	expect(target.querySelector('[data-testid="address-notes"]')?.textContent).not.toMatch(/not a list the realm installs|cannot be installed|would fail/);
-	expect((target.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false);
+	// It may still be installed, by the name and version the member gives.
+	type('install-name', 'odd');
+	type('install-version', '1.0.0');
+	await vi.waitFor(() => expect((target.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(false));
+});
+
+test('a package at an address is always installed by its name and version, typed when the page cannot read them', async () => {
+	const unread = 'https://unread.example/realms-package.json';
+	await open();
+	await openAddress();
+	type('install-url', unread);
+	type('install-checksum', hello.args.checksum);
+	const submit = () => target.querySelector('button[type="submit"]') as HTMLButtonElement;
+	await vi.waitFor(() => expect(target.querySelector('[data-testid="install-named"]')).not.toBeNull());
+	expect(submit().disabled).toBe(true); // an extension is named, or not installed from here
+	type('install-name', 'hel lo');
+	type('install-version', '1.0.0');
+	await vi.waitFor(() => expect(submit().disabled).toBe(true)); // a name is one part of a path
+	type('install-name', 'hello');
+	await vi.waitFor(() => expect(submit().disabled).toBe(false));
+	(target.querySelector('form') as HTMLFormElement).requestSubmit();
+	await said(/^Installed hello 1\.0\.0$/);
+	expect(installed()).toEqual([['extension_install', { url: unread, checksum: hello.args.checksum, extension: 'hello', version: '1.0.0' }]]);
+});
+
+test("a codex's address left unnamed is a layered codex's change list; one read sends the name its manifest gives", async () => {
+	await open({ files: town.files });
+	await openAddress();
+	type('install-kind', 'codex');
+	type('install-url', 'https://unread.example/change.json');
+	type('install-checksum', town.args.checksum);
+	await vi.waitFor(() => expect(target.textContent).toContain('For a layered codex’s change list, leave both empty.'));
+	(target.querySelector('form') as HTMLFormElement).requestSubmit();
+	await vi.waitFor(() => expect(installed()).toHaveLength(1));
+	expect(installed()[0]).toEqual(['codex_install', { url: 'https://unread.example/change.json', checksum: town.args.checksum }]);
+	await openAddress(); // the form closes once the realm took the install
+	type('install-url', town.args.url);
+	await press(/^Check$/);
+	await notes(/Codex town, version 2\.0\.0/);
+	expect(target.querySelector('[data-testid="install-named"]')).toBeNull();
+	(target.querySelector('form') as HTMLFormElement).requestSubmit();
+	await vi.waitFor(() => expect(installed()).toHaveLength(2));
+	expect(installed()[1]).toEqual(['codex_install', { ...town.args, codex: 'town', version: '2.0.0' }]);
 });
 
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
@@ -243,10 +285,14 @@ test('other bytes than the checksum’s are told before the install, and a depar
 	type('install-checksum', hello.args.checksum);
 	type('install-department', 'IT');
 	await vi.waitFor(() => expect(target.textContent).toContain('A department decides only'));
+	// Not read since the checksum changed: the member gives the name and version the realm installs it by.
+	type('install-name', 'hello');
+	type('install-version', '1.0.0');
 	(target.querySelector('form') as HTMLFormElement).requestSubmit();
 	await said(/^Proposal P-6 filed/);
 	const [[op, filed]] = installed();
-	expect([op, filed.department, filed.action]).toEqual(['proposal_create', 'IT', { op: 'extension_install', args: { ...hello.args, department: 'IT' } }]);
+	const args = { ...hello.args, extension: 'hello', version: '1.0.0', department: 'IT' };
+	expect([op, filed.department, filed.action]).toEqual(['proposal_create', 'IT', { op: 'extension_install', args }]);
 });
 
 test('a codex that cannot be read here is not said to need no seal; its change list is', async () => {

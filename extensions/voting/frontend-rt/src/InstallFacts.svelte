@@ -26,11 +26,14 @@
 	} = $props();
 
 	let replaced = $state<{ id: string; version: string } | null>(null);
+	let looked = $state(false); // whether the realm's extensions were read: then no row means it replaces nothing
 
-	async function installed(id: string): Promise<{ id: string; version: string } | null> {
+	/** The realm's row of extension `id`, null when it runs none, undefined when its extensions could not be read. */
+	async function installed(id: string): Promise<{ id: string; version: string } | null | undefined> {
 		for (let from: number | null = 1; from !== null; ) {
 			const reply: any = await read('extension_list', { from, count: 500 });
-			const found = reply?.extensions?.find((row: any) => row.id === id);
+			if (!reply?.ok) return undefined;
+			const found = reply.extensions?.find((row: any) => row.id === id);
 			if (found) return found;
 			from = reply?.next ?? null;
 		}
@@ -38,7 +41,12 @@
 	}
 
 	$effect(() => {
-		if (extension) void installed(extension).then((found) => (replaced = found));
+		if (extension) {
+			void installed(extension).then((found) => {
+				replaced = found ?? null;
+				looked = found !== undefined;
+			});
+		}
 	});
 </script>
 
@@ -61,4 +69,6 @@
 	<p class="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 break-words" data-testid="install-replaces">
 		{t('install_replaces', { name: visibleText(replaced.id), version: visibleText(replaced.version) })}
 	</p>
+{:else if open && looked && extension}
+	<p class="text-sm text-gray-700" data-testid="install-new">{t('install_new', { name: visibleText(extension) })}</p>
 {/if}

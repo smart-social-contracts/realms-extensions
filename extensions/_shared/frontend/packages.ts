@@ -215,9 +215,12 @@ export interface PackageFile {
 
 const MAX_FILES = 300;
 
+/** Whether `part` can be one part of a path, as the realm's packages.safe takes it: an id, a version, a folder or a
+ *  file's name, of letters, digits and `. _ - @ +`, not dots only. */
+export const isSafePart = (part: unknown): part is string => isText(part) && /^[\w.@+-]+$/.test(part) && !/^\.+$/.test(part);
+
 /** Whether `path` can name a file of a package: no empty part, none of dots only (`..`), no character an address escapes. */
-const isPath = (path: unknown): path is string =>
-	isText(path) && path.split('/').every((part) => /^[\w.@+-]+$/.test(part) && !/^\.+$/.test(part));
+const isPath = (path: unknown): path is string => isText(path) && path.split('/').every(isSafePart);
 
 /**
  * The files a package's list in `text`, read from `url`, gives, or null when it is not one. It refuses what the realm
@@ -256,7 +259,20 @@ export interface PackageInfo {
 	kind: 'extension' | 'codex';
 	name: string;
 	version: string;
+	/** An extension's: `sandboxed` when its manifest says so, else `page`: the realm runs it in its own page. */
+	runtime?: 'sandboxed' | 'page';
+	/** An extension's realm operations and profiles, as its manifest lists them; null when that is not a list of text,
+	 *  which the realm does not install. */
+	operations?: string[] | null;
+	profiles?: string[] | null;
 }
+
+/** A manifest's list of text at `key`: [] when it gives none, null when it gives something else. */
+const textList = (manifest: Record<string, unknown>, key: string): string[] | null => {
+	const value = manifest[key];
+	if (value === undefined) return [];
+	return Array.isArray(value) && value.every(isText) ? value : null;
+};
 
 /** Whether Python takes `value` for true, as the realm reads `id or name`: an empty list or object is false there. */
 const pythonTrue = (value: unknown): boolean =>
@@ -275,7 +291,15 @@ export function packageInfo(text: string): PackageInfo | null {
 		const codex = manifest.kind === 'codex';
 		const name = codex ? manifest.id : pythonTrue(manifest.id) ? manifest.id : manifest.name;
 		if (!given(name) || !given(manifest.version)) return null;
-		return { kind: codex ? 'codex' : 'extension', name, version: manifest.version };
+		if (codex) return { kind: 'codex', name, version: manifest.version };
+		return {
+			kind: 'extension',
+			name,
+			version: manifest.version,
+			runtime: manifest.runtime === 'sandboxed' ? 'sandboxed' : 'page',
+			operations: textList(manifest, 'operations'),
+			profiles: textList(manifest, 'profiles'),
+		};
 	} catch {
 		return null;
 	}

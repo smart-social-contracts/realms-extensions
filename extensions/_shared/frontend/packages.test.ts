@@ -85,9 +85,9 @@ test('a file that starts with a byte order mark is no list, as for the realm', a
 
 test('a manifest says what the package is, by its id or name as the realm reads it', () => {
 	assert.deepEqual(packageInfo('{"id": "town", "version": "1.0", "kind": "codex"}'), { kind: 'codex', name: 'town', version: '1.0' });
-	assert.deepEqual(packageInfo('{"name": "hello", "version": "2.0"}'), { kind: 'extension', name: 'hello', version: '2.0' });
+	assert.deepEqual(packageInfo('{"name": "hello", "version": "2.0"}'), { kind: 'extension', name: 'hello', version: '2.0', runtime: 'page', operations: [], profiles: [] });
 	for (const id of ['""', 'null', '[]']) {
-		assert.deepEqual(packageInfo(`{"id": ${id}, "name": "voting", "version": "2.1.0"}`), { kind: 'extension', name: 'voting', version: '2.1.0' });
+		assert.equal(packageInfo(`{"id": ${id}, "name": "voting", "version": "2.1.0"}`)?.name, 'voting');
 	}
 	for (const text of ['{"version": "1.0"}', '{"id": "hello"}', '{"id": "hello", "version": 1}', 'null', 'x']) assert.equal(packageInfo(text), null, text);
 });
@@ -190,4 +190,13 @@ test('a manifest is refused for what the realm refuses of it, and read with a fl
 		assert.equal(packageInfo(manifest(extra)), null, extra);
 	}
 	assert.equal(packageInfo('["id"]'), null);
+});
+
+test("an extension's runtime, operations and profiles are read as its manifest gives them", () => {
+	const info = packageInfo('{"id": "board", "version": "1.0", "runtime": "sandboxed", "operations": ["proposal_list"], "profiles": ["member", "admin"]}');
+	assert.deepEqual(info, { kind: 'extension', name: 'board', version: '1.0', runtime: 'sandboxed', operations: ['proposal_list'], profiles: ['member', 'admin'] });
+	assert.equal(packageInfo('{"id": "board", "version": "1.0", "runtime": "in_page"}')?.runtime, 'page');
+	const odd = packageInfo('{"id": "board", "version": "1.0", "operations": "all", "profiles": ["member", 1]}');
+	assert.deepEqual([odd?.operations, odd?.profiles], [null, null]); // not lists of text: the realm does not install it
+	assert.equal(packageInfo('{"id": "town", "version": "1.0", "kind": "codex", "operations": ["x"]}')?.operations, undefined);
 });

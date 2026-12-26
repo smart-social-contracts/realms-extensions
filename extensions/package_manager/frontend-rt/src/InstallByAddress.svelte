@@ -10,6 +10,7 @@
 		installsByAddress,
 		isChecksum,
 		isHttps,
+		isSafePart,
 		packageInfo,
 		readPackageList,
 		type Call,
@@ -47,9 +48,24 @@
 	let checking = $state(false);
 	let note = $state<{ tone: 'good' | 'bad' | 'plain'; text: string }[]>([]);
 	let info = $state<PackageInfo | null>(null);
+	let changeList = $state(false); // what is at the address is a layered codex's change list, which names no package
+	// The package's name and version, typed when this page cannot read them: the realm installs a package only by both.
+	let typedName = $state('');
+	let typedVersion = $state('');
 
 	let address = $derived(url.trim());
-	let ready = $derived(isHttps(address) && isChecksum(checksum));
+	let asksName = $derived(!info && !changeList);
+	// Left empty for a codex, the address names a layered codex's change list.
+	let named = $derived(
+		info
+			? { [info.kind]: info.name, version: info.version }
+			: changeList || (kind === 'codex' && !typedName.trim() && !typedVersion.trim())
+				? {}
+				: { [kind]: typedName.trim(), version: typedVersion.trim() },
+	);
+	// What is typed is one part of a path each, as the realm takes a name and a version; what the manifest gives, the realm judges.
+	let namedOk = $derived(!!info || Object.keys(named).length === 0 || (isSafePart(typedName.trim()) && isSafePart(typedVersion.trim())));
+	let ready = $derived(isHttps(address) && isChecksum(checksum) && namedOk);
 	let mayChoose = $derived(departments.length > 0 && (kind === 'extension' || codexDepartments));
 
 	$effect(() => {
@@ -62,6 +78,7 @@
 	function forget() {
 		note = [];
 		info = null;
+		changeList = false;
 	}
 
 	const WHY: Record<string, string> = {
@@ -106,6 +123,7 @@
 				}
 			} else if (found.text.includes('realms-gos/legislation-change')) {
 				isPackage = false;
+				changeList = true;
 				kind = 'codex';
 				notes.push({ tone: 'good', text: 'The change list of a layered codex.' });
 			} else {
@@ -133,10 +151,10 @@
 
 	function submit(event: Event) {
 		event.preventDefault();
-		// The name and version read here: the realm installs no other package, and voters read them in the proposal.
-		const named = info ? { [kind]: info.name, version: info.version } : {};
+		// The name and version read here, or typed: the realm installs no other package, and voters read them in the proposal.
 		const by = mayChoose && department ? { department } : {};
-		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...named, ...by }, info ? visibleText(`${info.name} ${info.version}`) : '');
+		const label = info ? `${info.name} ${info.version}` : Object.keys(named).length ? `${named[kind]} ${named.version}` : '';
+		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...named, ...by }, visibleText(label));
 	}
 
 	const field = 'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100';
@@ -177,6 +195,22 @@
 				<label class={label} for="install-checksum">Checksum</label>
 				<input id="install-checksum" class="{field} font-mono" readonly={checking} bind:value={checksum} oninput={forget} placeholder="sha256:…" />
 			</div>
+			{#if asksName}
+				<div class="flex flex-wrap gap-4" data-testid="install-named">
+					<div class="flex-1 min-w-40">
+						<label class={label} for="install-name">Name</label>
+						<input id="install-name" class="{field} font-mono" readonly={checking} bind:value={typedName} required={kind === 'extension'} placeholder="the id its manifest gives" />
+					</div>
+					<div class="flex-1 min-w-32">
+						<label class={label} for="install-version">Version</label>
+						<input id="install-version" class="{field} font-mono" readonly={checking} bind:value={typedVersion} required={kind === 'extension'} placeholder="1.0.0" />
+					</div>
+				</div>
+				<p class="text-xs text-gray-500">
+					This page has not read the package, so give the name and version its manifest gives: the realm installs it only if
+					they are the same.{kind === 'codex' ? ' For a layered codex’s change list, leave both empty.' : ''}
+				</p>
+			{/if}
 			<div class="flex flex-wrap gap-4">
 				<div class="flex-1 min-w-40">
 					<label class={label} for="install-kind">What it is</label>

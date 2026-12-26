@@ -40,6 +40,26 @@
 	{#if info}
 		<p class="text-sm text-gray-900" data-testid="package-what">{t(`package_${kind}`, { name: visibleText(info.name), version: visibleText(info.version) })}</p>
 	{/if}
+	{#if info && info.kind === 'extension' && kind === 'extension'}
+		<!-- What the extension does once installed, as its manifest declares it: where it runs, what it may call, whom it is for. -->
+		<ul class="text-sm text-gray-700 space-y-1 break-words" data-testid="package-extension">
+			<li>{t(info.runtime === 'sandboxed' ? 'package_runtime_sandboxed' : 'package_runtime_page')}</li>
+			<li>
+				{info.operations === null
+					? t('package_operations_invalid')
+					: info.operations?.length
+						? t('package_operations', { count: info.operations.length, list: info.operations.map((op) => visibleText(op)).join(', ') })
+						: t('package_operations_none')}
+			</li>
+			<li>
+				{info.profiles === null
+					? t('package_profiles_invalid')
+					: info.profiles?.length
+						? t('package_profiles', { list: info.profiles.map((profile) => visibleText(profile)).join(', ') })
+						: t('package_profiles_none')}
+			</li>
+		</ul>
+	{/if}
 	<h4 class="text-sm font-semibold text-gray-900">{t('package_code')}</h4>
 	<ul class="divide-y divide-gray-100 text-sm" data-testid="package-files">
 		{#each code as file (file.path)}
