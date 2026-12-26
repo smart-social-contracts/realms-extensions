@@ -11,7 +11,6 @@ import {
 	citizenshipNextActions,
 	citizenshipSteps,
 	isPassportVerificationAvailable,
-	decimalsBySymbol,
 	invoiceFromRealm,
 	membershipStatus,
 	notificationFromRealm,
@@ -199,24 +198,45 @@ describe('App.svelte wires the runtime gate', () => {
 });
 
 describe('invoiceFromRealm', () => {
-	const catalog = [{ symbol: 'ckBTC', decimals: 8 }];
 	const fee = { id: 'INV-11', amount: 8600000000, symbol: 'DEMO', status: 'paid', reason: 'Waste collection fee 2026' };
+	const eurx = { id: 'INV-13', amount: 5000000, symbol: 'EURX', status: 'pending', decimals: 6, ledger: 'eurx-ledger' };
 
-	it("reads the realm's own currency, which no catalog lists, in whole units", () => {
-		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'DEMO', accounting_currency_decimals: 8 });
-		assert.equal(invoiceFromRealm(fee, decimals).amount, '86');
-		assert.equal(invoiceFromRealm(fee, decimalsBySymbol(catalog)).amount, '8600000000'); // unknown: raw units
+	it("reads an invoice in tokens by its own token's decimals, and names that token's ledger", () => {
+		const shown = invoiceFromRealm(eurx);
+		assert.equal(shown.amount, '5');
+		assert.equal(shown.amount_text, '5 EURX');
+		const payment = shown.payment as Record<string, unknown>;
+		assert.deepEqual([payment.amount_human, payment.amount_raw, payment.decimals, payment.ledger], ['5', '5000000', 6, 'eurx-ledger']);
+		assert.equal(invoiceFromRealm({ ...fee, decimals: 8 }).amount, '86');
 	});
 
-	it("keeps the catalog's decimals for a currency it lists", () => {
-		const decimals = decimalsBySymbol(catalog, { accounting_currency: 'ckBTC', accounting_currency_decimals: 2 });
-		assert.equal(decimals.get('ckBTC'), 8);
+	it('says an amount the realm gives no decimals for is in base units, and guesses none', () => {
+		for (const decimals of [undefined, null, -1, 2.5, '6']) {
+			const shown = invoiceFromRealm({ ...eurx, decimals } as any);
+			assert.equal(shown.amount, '5000000 base units');
+			assert.equal(shown.amount_text, '5000000 base units of EURX');
+			assert.equal((shown.payment as Record<string, unknown>).amount_human, null);
+		}
 	});
 
 	it('names a tax bill by its declaration', () => {
 		const ibi = { ...fee, id: 'INV-12', reason: 'TaxDeclaration:TD-12' };
-		assert.equal(invoiceFromRealm(ibi, new Map()).metadata, 'Tax declaration TD-12');
-		assert.equal(invoiceFromRealm(fee, new Map()).metadata, 'Waste collection fee 2026');
+		assert.equal(invoiceFromRealm(ibi).metadata, 'Tax declaration TD-12');
+		assert.equal(invoiceFromRealm(fee).metadata, 'Waste collection fee 2026');
+	});
+});
+
+describe('the payment instructions', () => {
+	const source = readFileSync(new URL('../App.svelte', import.meta.url), 'utf8');
+	const helpers = readFileSync(new URL('./helpers.ts', import.meta.url), 'utf8');
+
+	it('carry no shell command to copy: a member pays to the address, the exact amount, on the ledger shown', () => {
+		assert.doesNotMatch(source + helpers, /icp canister call|CLI command|getPaymentCliCommand/);
+		assert.match(source, /data-testid="token-ledger"/);
+	});
+
+	it('read no token catalog for decimals', () => {
+		assert.doesNotMatch(source, /token_catalog/);
 	});
 });
 
