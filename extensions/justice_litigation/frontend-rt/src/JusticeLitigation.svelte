@@ -6,12 +6,12 @@
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
 	import {
+		RESPONDENT_UNREAD,
 		courtLabel,
 		defaultChosen,
-		descriptionReaders,
 		operatingCourts,
 		partyRef,
-		peopleOf,
+		readersOf,
 		readersSentence,
 		type Court,
 	} from './readers';
@@ -148,6 +148,8 @@
 	let chosenCourts: string[] = $state([]);
 	let readers: string[] = $state([]);
 	let readersReady = $state(false);
+	/** The respondent's people could not be read: no description is sent privately, since they could be among its readers. */
+	let respondentUnread = $state(false);
 	let privateFiling = $derived(courtsState === 'ready' && courts.length > 0);
 	let chosen = $derived(courts.filter((court) => chosenCourts.includes(court.id)));
 
@@ -223,25 +225,6 @@
 		courtsState = 'ready';
 	}
 
-	/** The people behind ``ref`` (``Department:<id>``, ``Organization:<id>`` or ``User:<principal>``), from the realm. */
-	async function peopleBehind(ref: string): Promise<string[]> {
-		const [kind, ...rest] = ref.split(':');
-		const id = rest.join(':');
-		if (kind === 'User') return id ? [id] : [];
-		if (kind === 'Department') return peopleOf(await read('department_get', { department: id }));
-		if (kind === 'Organization') return peopleOf(await read('organization_get', { organization: id }));
-		return [];
-	}
-
-	/** Who besides the claimant reads the description, for the courts chosen and the respondent named now. */
-	async function readersFor(me: string, chosenNow: Court[], respondent: string): Promise<string[]> {
-		const [operators, against] = await Promise.all([
-			Promise.all(chosenNow.map((court) => peopleBehind(court.operator))),
-			peopleBehind(respondent),
-		]);
-		return descriptionReaders(me, operators, against);
-	}
-
 	$effect(() => {
 		const chosenNow = chosen;
 		const respondent = hasDefendant ? respondentRef : '';
@@ -249,9 +232,10 @@
 		untrack(() => {
 			void (async () => {
 				const me = meId || principal;
-				const found = chosenNow.length ? await readersFor(me, chosenNow, respondent) : [];
+				const found = chosenNow.length ? await readersOf(me, chosenNow, respondent, read) : [];
 				if (chosen === chosenNow) {
-					readers = found;
+					respondentUnread = found === null;
+					readers = found ?? [];
 					readersReady = true;
 				}
 			})();
@@ -590,7 +574,14 @@
 					return;
 				}
 				const chosenNow = chosen;
-				const others = chosenNow.length ? await readersFor(me, chosenNow, respondent) : [];
+				const others = chosenNow.length ? await readersOf(me, chosenNow, respondent, read) : [];
+				if (others === null) {
+					// The respondent's people are not known: they could be among the readers, so nothing is sent privately.
+					respondentUnread = true;
+					readers = [];
+					createNote = RESPONDENT_UNREAD;
+					return;
+				}
 				if (!others.length) {
 					createNote = readersSentence(chosenNow, []);
 					return;
@@ -1804,7 +1795,9 @@
 										</label>
 									{/each}
 								</fieldset>
-								{#if formDescription.trim()}
+								{#if formDescription.trim() && respondentUnread}
+									<p class="mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid="jl-respondent-unread">{RESPONDENT_UNREAD}</p>
+								{:else if formDescription.trim()}
 									<p class="mt-2 text-xs text-gray-600 dark:text-gray-400">{readersSentence(chosen, readersReady ? readers : [])}</p>
 									{#if readersReady && readers.length}
 										<ul class="mt-1 text-xs font-mono text-gray-600 dark:text-gray-400 break-all" data-testid="jl-reader-list">

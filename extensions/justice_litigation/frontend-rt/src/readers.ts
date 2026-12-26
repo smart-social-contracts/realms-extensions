@@ -38,6 +38,48 @@ export function peopleOf(reply: any): string[] {
 	return [...new Set([...own, ...holders].filter((p): p is string => typeof p === 'string' && !!p))];
 }
 
+/** A realm read: its reply, or null when the realm refused it or did not answer. */
+export type Read = (name: string, args: Record<string, unknown>) => Promise<any>;
+
+/**
+ * The people behind ``ref`` (``User:<principal>``, ``Department:<id>`` or ``Organization:<id>``), as the realm gives them:
+ * a user's principal, or the people of a department or organization (peopleOf). Null when the realm did not give that
+ * department or organization: it has people this page does not know of. Another kind of reference has none.
+ */
+export async function peopleBehind(ref: string, read: Read): Promise<string[] | null> {
+	const [kind, ...rest] = ref.split(':');
+	const id = rest.join(':');
+	if (kind === 'User') return id ? [id] : [];
+	if (kind === 'Department') {
+		const reply = await read('department_get', { department: id });
+		return reply?.department ? peopleOf(reply) : null;
+	}
+	if (kind === 'Organization') {
+		const reply = await read('organization_get', { organization: id });
+		return reply?.organization ? peopleOf(reply) : null;
+	}
+	return [];
+}
+
+/** What the page says when the respondent's people could not be read: it cannot leave them out of the readers. */
+export const RESPONDENT_UNREAD =
+	"The other party's people could not be read from the realm, so this page cannot leave them out of who reads the " +
+	'description: it cannot be sent privately now. File the dispute without one, or try again later.';
+
+/**
+ * Who besides the claimant ``me`` reads the description, for the ``courts`` chosen and the ``respondent`` named, read
+ * from the realm now; null when the respondent's people could not be read. A court whose people could not be read
+ * adds no reader.
+ */
+export async function readersOf(me: string, courts: Court[], respondent: string, read: Read): Promise<string[] | null> {
+	const [operators, against] = await Promise.all([
+		Promise.all(courts.map((court) => peopleBehind(court.operator, read))),
+		peopleBehind(respondent, read),
+	]);
+	if (against === null) return null;
+	return descriptionReaders(me, operators.map((people) => people ?? []), against);
+}
+
 /** The readers besides the claimant ``me``: the people of the chosen courts' operators, less ``me`` and less the
  *  respondent's people. */
 export function descriptionReaders(me: string, operatorsPeople: string[][], respondentPeople: string[]): string[] {
