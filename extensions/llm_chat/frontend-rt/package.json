@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --experimental-strip-types --test src/ai-notice.test.ts ../../_shared/frontend/safe-markdown.test.ts && vitest run"
+    "test": "node --experimental-strip-types --test src/ai-notice.test.ts src/request.test.ts ../../_shared/frontend/safe-markdown.test.ts && vitest run"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
