@@ -8,8 +8,15 @@ export interface SealedBid {
 }
 
 export interface Opening {
-	price: number;
+	/** In the currency's base units: a number while JSON carries it exactly, its digits above 2^53 (units.moneyArg). */
+	price: number | string;
 	nonce: string;
+}
+
+/** A price as a bid seals it: a whole number of base units, or the digits of one above 2^53; null for anything else. */
+function sealedUnits(price: unknown): number | string | null {
+	if (typeof price === 'number') return Number.isSafeInteger(price) && price >= 0 ? price : null;
+	return typeof price === 'string' && /^\d+$/.test(price) ? price : null;
 }
 
 export type Unopenable = 'unreadable' | 'mismatch';
@@ -40,8 +47,9 @@ export async function openingsOf<B extends SealedBid>(
 		} catch {
 			payload = null;
 		}
-		const { price, nonce } = payload ?? {};
-		if (typeof price !== 'number' || !Number.isInteger(price) || typeof nonce !== 'string' || !nonce) {
+		const { nonce } = payload ?? {};
+		const price = sealedUnits(payload?.price);
+		if (price === null || typeof nonce !== 'string' || !nonce) {
 			unopened.push({ bid: bid.id, why: 'unreadable' });
 		} else if (`sha256:${await sha256Hex(`${price}:${nonce}`)}` !== bid.payload_hash) {
 			unopened.push({ bid: bid.id, why: 'mismatch' });

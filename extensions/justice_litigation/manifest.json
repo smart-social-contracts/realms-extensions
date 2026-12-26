@@ -1,8 +1,8 @@
 {
   "name": "justice_litigation",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "ggg_api_version": 1,
-  "description": "File a private dispute with the justice department, follow it through your realm's courts, and resolve or appeal cases if you oversee justice.",
+  "description": "File a dispute, its description readable only by the courts you choose, follow it through your realm's courts, and resolve or appeal cases if you oversee justice.",
   "permissions": [],
   "entry_points": [
     "initialize",
@@ -100,7 +100,10 @@
     "crypto_envelope",
     "crypto_public_key",
     "crypto_derive_key",
-    "crypto_grant"
+    "crypto_grant",
+    "court_list",
+    "department_get",
+    "organization_get"
   ],
   "entities": {
     "LitigationContent": {

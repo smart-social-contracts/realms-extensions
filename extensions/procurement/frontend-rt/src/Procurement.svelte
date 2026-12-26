@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
+	import { awardArgs, awardConfirmation, awardee, noAwardee, priceHint, sealedPrice, type AwardBid } from './award';
 	import ContractPage from './ContractPage.svelte';
 	import Contracts from './Contracts.svelte';
 	import LifecycleSteps, { type LifecycleStep } from './LifecycleSteps.svelte';
@@ -29,7 +30,8 @@
 		amount?: string;
 		description?: string;
 		technical?: string;
-		price?: number;
+		/** In the realm currency's base units, as the award contracts it. */
+		price?: number | string;
 		nonce?: string;
 	}
 
@@ -500,13 +502,14 @@
 
 	async function submitBid() {
 		if (!selected || !hasCrypto) return;
-		const price = Math.round(Number(bidAmount.replace(/[^0-9.]/g, '')));
+		// Sealed in the currency's base units, which the award contracts: what does not read as a price is refused.
+		const price = contextReady ? sealedPrice(bidAmount, facts.decimals) : null;
 		if (!bidVendor) {
 			actionError = 'Choose the organization you bid for';
 			return;
 		}
-		if (!bidAmount.trim() || !Number.isFinite(price)) {
-			actionError = 'Enter the quoted amount as a number';
+		if (price === null) {
+			actionError = priceHint(facts.currency, facts.decimals);
 			return;
 		}
 		if (lots.length && !bidLot) {
@@ -560,17 +563,46 @@
 		return act('bid_score', { bid: bidId, scores: marks }, (res) => `Scores saved for ${res.bid ?? bidId} — score ${res.score ?? 0}/100`);
 	}
 
-	function awardTender() {
-		const args: Record<string, unknown> = { tender: selected?.id };
-		if (winningBidId) args.bid = winningBidId;
-		if (awardJustification.trim()) args.justification = awardJustification.trim();
+	/** The bid the officer confirms for the award of ``lot`` ("" on a tender without lots): ``chosen``, or else the
+	 *  best-scored revealed bid, read with the price of the contract it signs. Null when they do not, or when the page
+	 *  finds no bid to name, which it says. */
+	async function confirmedAwardee(lot: string, chosen: string): Promise<AwardBid | null> {
+		const bid = selected ? awardee(bids, lot, chosen) : undefined;
+		if (!selected) return null;
+		if (!bid) {
+			actionError = about(selected.id, noAwardee(lot, chosen));
+			return null;
+		}
+		const body = awardConfirmation(selected.id, bid, facts.currency, facts.decimals, lot);
+		if (typeof ctx.openModal !== 'function') return globalThis.confirm?.(body) ? bid : null;
+		try {
+			const { actionId } = await ctx.openModal({
+				title: 'Award',
+				body,
+				actions: [
+					{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
+					{ id: 'award', label: 'Award', tone: 'primary' },
+				],
+			});
+			return actionId === 'award' ? bid : null;
+		} catch {
+			return null;
+		}
+	}
+
+	async function awardTender() {
+		if (!selected) return;
+		const bid = await confirmedAwardee('', winningBidId);
+		if (!bid) return;
+		const args = awardArgs(selected.id, bid, '', awardJustification);
 		return act('tender_award', args, (res) => `Awarded to ${res.winner} — contract ${res.contract} signed`);
 	}
 
-	function awardLot(lot: Lot) {
-		const args: Record<string, unknown> = { tender: selected?.id, lot: lot.id };
-		if (lotWinners[lot.id]) args.bid = lotWinners[lot.id];
-		if (lotJustifications[lot.id]?.trim()) args.justification = lotJustifications[lot.id].trim();
+	async function awardLot(lot: Lot) {
+		if (!selected) return;
+		const bid = await confirmedAwardee(lot.id, lotWinners[lot.id] ?? '');
+		if (!bid) return;
+		const args = awardArgs(selected.id, bid, lot.id, lotJustifications[lot.id] ?? '');
 		return act('tender_award', args, (res) => t('lot_awarded', { lot: lot.id, winner: res.winner, contract: res.contract }));
 	}
 
@@ -972,7 +1004,7 @@
 							{#each bidsOfLot(bids, lot).filter((b) => !b.sealed) as bid (bid.id)}
 								<label class="mt-2 flex items-center gap-2 text-sm">
 									<input type="radio" name="winner-{lot.id}" value={bid.id} bind:group={lotWinners[lot.id]} />
-									{bid.vendor} <span class="font-mono text-xs text-gray-500">{bid.id}</span>{#if bid.score} · {t('lot_bid_score', { score: bid.score })}{/if}
+									{bid.vendor} <span class="font-mono text-xs text-gray-500">{bid.id}</span>{#if bid.price != null} · {money(bid.price, facts.currency, facts.decimals)}{/if}{#if bid.score} · {t('lot_bid_score', { score: bid.score })}{/if}
 								</label>
 							{:else}
 								<p class="mt-2 text-xs text-gray-500">{t('lot_no_evaluated_bids')}</p>
@@ -1031,8 +1063,8 @@
 						</label>
 					{/if}
 					<label class="block">
-						<span class="text-sm">Amount (quote)</span>
-						<input class="mt-1 w-full rounded border px-3 py-2 dark:border-gray-600 dark:bg-gray-900" bind:value={bidAmount} />
+						<span class="text-sm">Price in {facts.currency || 'the realm currency'} (sealed, and the contract's value if it wins)</span>
+						<input class="mt-1 w-full rounded border px-3 py-2 dark:border-gray-600 dark:bg-gray-900" inputmode="decimal" placeholder={facts.decimals > 0 ? '1500.50' : '1500'} bind:value={bidAmount} data-testid="bid-price" />
 					</label>
 					<label class="block md:col-span-2">
 						<span class="text-sm">Description</span>
@@ -1062,6 +1094,9 @@
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="font-mono text-xs">{bid.id}</span>
 								<span class="text-xs text-gray-500">vendor {bid.vendor} · {bid.sealed ? 'sealed' : 'revealed'}{#if bid.lot} · {t('bid_for_lot', { lot: bid.lot })}{/if}</span>
+								{#if !bid.sealed && bid.price != null}
+									<span class="text-sm font-medium" data-testid="bid-opened-price">Price {money(bid.price, facts.currency, facts.decimals)}</span>
+								{/if}
 								{#if !bid.sealed && bid.score}
 									<span class="text-sm font-medium">Score {bid.score}</span>
 								{/if}
@@ -1073,7 +1108,10 @@
 							{#if ['evaluation', 'contracted'].includes(selected.status)}
 								{#if decryptedBids[bid.id]}
 									<div class="mt-2 rounded bg-gray-50 p-2 text-sm dark:bg-gray-800">
-										<div>Amount: {decryptedBids[bid.id]?.amount ?? '—'}</div>
+										{#if decryptedBids[bid.id]?.price != null}
+											<div>Sealed price: {money(decryptedBids[bid.id]?.price, facts.currency, facts.decimals)}</div>
+										{/if}
+										<div>As written: {decryptedBids[bid.id]?.amount ?? '—'}</div>
 										<div>{decryptedBids[bid.id]?.description ?? ''}</div>
 									</div>
 								{:else if decryptedBids[bid.id] === null}

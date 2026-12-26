@@ -50,16 +50,24 @@ flowchart TB
 
 ### Who can read private content
 
-Decryption keys are granted only to:
+A dispute's description is optional. When the member adds one, its decryption keys go only to:
 
-1. **The case submitter** (the member who filed the litigation)
-2. **Members of the Justice department** (head + members)
+1. **The member who files the dispute**
+2. **The people of the courts the member chooses**: for each chosen court, the head and seat holders of the department
+   that runs it, or the admins and seat holders of the organization that runs it, as the realm lists them
+   (`court_list`, then `department_get` or `organization_get`). No court is chosen for the member, unless the realm has
+   exactly one operating court.
 
-The **defendant cannot read** the encrypted title or description — only case metadata visible in the public `Case` record.
+The **respondent**, and the people of a respondent department or organization, are left out, also when they sit at a
+chosen court. A court that was not chosen cannot read the description. The page lists the readers by principal before
+filing. If nobody is left besides the member, or the realm has no operating court, or its version has no `court_list`,
+the description cannot be sent privately and the dispute is filed without one.
 
-If no **Justice** department has been seeded yet, the extension falls back to realm administrators in the `member_data_readers` crypto group so the feature still works out of the box.
+The title stays visible to the parties and to whoever the realm lets list disputes.
 
-> **Note for realm admins:** The admin profile lets you **list all cases** and manage verdicts, but it does **not** automatically grant access to every case's encrypted content. You only decrypt a case if your principal is an authorized recipient for that case's sharing scope (typically because you filed it or you belong to the Justice department).
+> **Note for realm admins:** The admin profile lets you **list all cases** and manage verdicts, but it does **not**
+> automatically grant access to every case's encrypted content. You only decrypt a description if your principal was
+> one of its readers when it was filed.
 
 ### Example: who sees what
 
@@ -122,7 +130,7 @@ litigation:Justice:aaaaa-aa:7f3c2b1a-4d5e-6f70-8192-abcdef012345
 
 **Policy:**
 
-- **Read access:** submitter + Justice department members (via key envelopes)
+- **Read access:** submitter + the people of the courts the submitter chose (via key envelopes)
 - **Manage access (grant/revoke wrapped DEKs):** submitter, Justice department head, or realm admin
 
 ### How it works (end-to-end)

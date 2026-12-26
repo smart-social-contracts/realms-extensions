@@ -1,6 +1,6 @@
 {
   "name": "import_export",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Back up realm data as JSON and restore it in bulk, or upload a citizen census and print one-use registration letters for the post.",
   "author": "Smart Social Contracts",
   "permissions": [],

@@ -1,16 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	LETTER_BATCH,
 	emptyJob,
 	etaSeconds,
 	fingerprintJson,
 	keptLetters,
+	LETTER_BATCH,
 	nextMintBatch,
+	ownJob,
 	parseCitizenRows,
 	postalAddress,
 	safeLetterFilename,
 	stillWorks,
+	storedJob,
 } from './letterJob.ts';
 import { DEFAULT_LETTER_SETTINGS } from './letterSettings.ts';
 
@@ -140,5 +142,47 @@ describe('job helpers', () => {
 	it('estimates remaining time after progress', () => {
 		const eta = etaSeconds(10, 100, Date.now() - 10_000, Date.now());
 		assert.ok(eta != null && eta >= 80 && eta <= 100);
+	});
+});
+
+describe('what this browser keeps of a letter job', () => {
+	const rows = [
+		{ id: 'C-1', name: 'Ada', address: '1 Street', raw: { quarter: 'North' } },
+		{ id: 'C-2', name: 'Bo', address: '2 Street', raw: {} },
+	];
+	const letter = (id: string, code: string) => ({ id, name: id, address: 'a', code, invite: `I-${id}`, join_path: '', join_url: `https://x/join?code=${code}`, issued_at: 1, expires_at: 4_000_000_000 });
+	const job = () => ({ ...emptyJob(rows, 'abc', DEFAULT_LETTER_SETTINGS, 'alice'), minted: { 'C-1': letter('C-1', 'ONE'), 'C-2': letter('C-2', 'TWO') }, downloaded: ['C-1'], cursor: 1 });
+
+	it('belongs to whoever started it: no one else, signed out included, reads it', () => {
+		assert.equal(ownJob(job(), 'alice')?.owner, 'alice');
+		assert.equal(ownJob(job(), 'bob'), null);
+		assert.equal(ownJob(job(), ''), null);
+		assert.equal(ownJob({ ...job(), owner: undefined }, 'alice'), null); // saved before a job named who started it
+	});
+
+	it('is not kept once every code of an unfinished job has expired', () => {
+		const later = 4_000_000_001 * 1000;
+		assert.equal(ownJob(job(), 'alice', later), null);
+		assert.equal(ownJob({ ...job(), doneAt: 5 }, 'alice', later)?.owner, 'alice'); // a finished one keeps its census
+		const one = { ...job(), minted: { ...job().minted, 'C-2': { ...job().minted['C-2'], expires_at: 5_000_000_000 } } };
+		assert.equal(ownJob(one, 'alice', later)?.owner, 'alice'); // one code still works
+	});
+
+	it("keeps no code of a letter whose PDF was downloaded, and that letter no longer prints", () => {
+		const kept = storedJob(job());
+		assert.equal(kept.minted['C-1'].code, '');
+		assert.equal(kept.minted['C-1'].join_url, undefined);
+		assert.equal(kept.minted['C-1'].invite, 'I-C-1');
+		assert.equal(kept.minted['C-2'].code, 'TWO');
+		assert.equal(stillWorks(kept.minted['C-1']), false);
+		assert.equal(stillWorks(kept.minted['C-2']), true);
+	});
+
+	it('keeps of a finished job only the ids and invites, for the census of who joined', () => {
+		const kept = storedJob({ ...job(), downloaded: ['C-1', 'C-2'], cursor: 2, doneAt: 5 });
+		assert.ok(!JSON.stringify(kept).includes('Ada') && !JSON.stringify(kept).includes('1 Street'));
+		assert.ok(!JSON.stringify(kept).includes('ONE') && !JSON.stringify(kept).includes('TWO'));
+		assert.deepEqual(Object.values(kept.minted).map((l) => l.invite), ['I-C-1', 'I-C-2']);
+		assert.deepEqual(kept.rows.map((r) => r.id), ['C-1', 'C-2']);
 	});
 });
