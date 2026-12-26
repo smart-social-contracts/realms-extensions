@@ -5,6 +5,7 @@ import {
 	can,
 	complianceOf,
 	failureRows,
+	installConfirmation,
 	installProposal,
 	isLayered,
 	layerRows,
@@ -260,5 +261,51 @@ describe('the strings of the page', () => {
 		assert.deepEqual(missing, []);
 		const unused = Object.keys(english).filter((key) => !asked.has(key));
 		assert.deepEqual(unused, [], 'a string no component asks for');
+	});
+});
+
+describe('the confirmation of an install that may run at once', () => {
+	const t = (key: string, vars?: Record<string, string | number>) => interpolate(english[key] ?? key, vars);
+	const release = { source: 'eu/es', version: '2.4.0', effective_from: 1_800_000_000 };
+	const runs = (chapters: Record<string, { source: string; version: string }>) =>
+		({ codex: { id: 'codex-9', chapters } }) as any;
+
+	it('names the source, the version, what the realm runs of it now, and both outcomes', () => {
+		const asked = installConfirmation(t, release, runs({ 'eu/es/tax': { source: 'eu/es', version: '2.3.0' }, 'eu/tax': { source: 'eu', version: '1.0' } }));
+		assert.equal(asked.title, 'Install eu/es 2.4.0?');
+		assert.match(asked.body, /installs release 2\.4\.0 of eu\/es whole/);
+		assert.match(asked.body, /It replaces eu\/es 2\.3\.0, which the realm's codex codex-9 runs now\./);
+		assert.match(asked.body, /installs it at once when you confirm\. Otherwise this files a proposal to vote on\. This page cannot tell which/);
+	});
+
+	it('says when the realm runs nothing of that source, or no codex', () => {
+		assert.match(installConfirmation(t, release, runs({ 'eu/tax': { source: 'eu', version: '1.0' } })).body, /codex-9 runs nothing of eu\/es now: this adds it/);
+		assert.doesNotMatch(installConfirmation(t, release, { codex: null }).body, /replaces|runs nothing/);
+	});
+
+	it('asks a step back as one, and writes out what a reader could not see', () => {
+		const back = installConfirmation(t, { ...release, step_back: true }, null, '2.6.0');
+		assert.equal(back.title, 'Go back to eu/es 2.4.0?');
+		assert.match(back.body, /older than 2\.6\.0, the release this realm runs/);
+		assert.match(installConfirmation(t, { ...release, source: 'eu/\u202Ees' }, null).title, /eu\/\\u\{202E\}es/);
+	});
+
+	it('is in every language', () => {
+		const keys = ['install_confirm_title', 'install_confirm_back_title', 'install_confirm_what', 'install_confirm_replaces',
+			'install_confirm_adds', 'install_confirm_maybe_vote', 'install_confirm_button', 'install_confirm_unavailable'];
+		for (const locale of ['en', ...OTHERS]) {
+			const text = strings(locale);
+			for (const key of keys) assert.ok(text[key], `${locale}: ${key}`);
+		}
+	});
+
+	it('comes before the install for a holder of codex.install; if it cannot be shown, nothing is installed', () => {
+		const page = readFileSync(new URL('./LegislationPage.svelte', import.meta.url), 'utf8');
+		const install = page.slice(page.indexOf('async function install(release'));
+		const asked = install.indexOf('await askToConfirm(');
+		assert.ok(install.indexOf("if (can(permissions, 'codex.install'))") < asked && asked < install.indexOf('await requestInstall('));
+		assert.match(install, /if \(answer === 'unavailable'\) notify\(t\('install_confirm_unavailable'\), 'error'\);\s*if \(answer !== 'confirmed'\) return;/);
+		const manifest = JSON.parse(readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'));
+		assert.ok(manifest.capabilities.includes('modal'));
 	});
 });

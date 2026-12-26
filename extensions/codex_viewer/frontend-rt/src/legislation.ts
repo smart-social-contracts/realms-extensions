@@ -3,6 +3,8 @@
  * and `codex_views` give it, and the plain rules the page applies to it. No DOM: `legislation.test.ts` runs on node.
  */
 
+import { visibleText } from '../../../_shared/frontend/visible.ts';
+
 export type Flag = 'compliant' | 'unknown' | { NonCompliant: { since: number; stale: string[] } };
 
 export interface Release {
@@ -224,6 +226,35 @@ export function installProposal(t: Translate, release: Release, runs = ''): { ti
 	return release.step_back
 		? { title: t('step_back_title', vars), description: t('step_back_description', vars) }
 		: { title: t('install_title', vars), description: t('install_description', vars) };
+}
+
+/**
+ * What the page asks before it installs `release` for a member who holds `codex.install`: the realm may install it at
+ * once, replacing its laws from that source, or file a proposal, and the page cannot tell which before it asks. So it
+ * names the source and the version, what the realm runs of that source now, or that its codex runs none of it, and says
+ * both outcomes. Text from the realm is shown with each character a reader could not see written out (visible.ts).
+ */
+export function installConfirmation(
+	t: Translate,
+	release: Release,
+	status: Pick<CodexStatus, 'codex'> | null,
+	runs = '',
+): { title: string; body: string } {
+	const source = visibleText(release.source);
+	const version = visibleText(release.version);
+	const lines = [t('install_confirm_what', { source, version })];
+	if (release.step_back) lines.push(t('step_back_warning', { source, version, runs: visibleText(runs) }));
+	const codex = status?.codex;
+	if (codex) {
+		const running = [...new Set(Object.values(codex.chapters ?? {}).filter((c) => c.source === release.source).map((c) => c.version))];
+		const vars = { source, codex: visibleText(codex.id), runs: running.map((v) => visibleText(v)).join(', ') };
+		lines.push(running.length ? t('install_confirm_replaces', vars) : t('install_confirm_adds', vars));
+	}
+	lines.push(t('install_confirm_maybe_vote'));
+	const title = release.step_back
+		? t('install_confirm_back_title', { source, version })
+		: t('install_confirm_title', { source, version });
+	return { title, body: lines.join('\n\n') };
 }
 
 /** The note of a source about layer `source` of `kind`, if it has one. */

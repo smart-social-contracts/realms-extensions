@@ -2,13 +2,14 @@
 	import { UTC, isKnownZone } from '../../../_shared/frontend/realm-time';
 	import { applied } from '../../../_shared/frontend/governed';
 	import { requestInstall } from '../../../_shared/frontend/packages.ts';
+	import { askToConfirm } from '../../../_shared/frontend/confirm.ts';
 	import CodexSummary from './CodexSummary.svelte';
 	import Failures from './Failures.svelte';
 	import FlattenedViews from './FlattenedViews.svelte';
 	import InstallJobCard from './InstallJob.svelte';
 	import SyncSources from './SyncSources.svelte';
 	import { t } from './lib/i18n';
-	import { can, installProposal, isLayered, type CodexStatus, type DomainView, type InstallJob, type Release } from './legislation';
+	import { can, installConfirmation, installProposal, isLayered, type CodexStatus, type DomainView, type InstallJob, type Release } from './legislation';
 
 	let { ctx, status, reload }: { ctx: any; status: CodexStatus; reload: () => Promise<void> } = $props();
 
@@ -66,8 +67,18 @@
 		await reload();
 	}
 
-	/** Installs the release, or proposes it: the realm says which it did for whoever holds `codex.install`. */
+	/**
+	 * Installs the release, or proposes it: the realm says which it did for whoever holds `codex.install`. Such a member is
+	 * asked first, since the realm may then install it at once; anyone else files a proposal, and the vote is the
+	 * confirmation. When no dialog can be shown, nothing is installed.
+	 */
 	async function install(release: Release, runs = '') {
+		if (can(permissions, 'codex.install')) {
+			const { title, body } = installConfirmation(t, release, status, runs);
+			const answer = await askToConfirm(ctx, { title, body, confirmLabel: t('install_confirm_button'), danger: true });
+			if (answer === 'unavailable') notify(t('install_confirm_unavailable'), 'error');
+			if (answer !== 'confirmed') return;
+		}
 		const args = { source: release.source, version: release.version };
 		const reply = await requestInstall({ read, run }, 'codex', args, installProposal(t, release, runs));
 		if (!reply.ok) {
