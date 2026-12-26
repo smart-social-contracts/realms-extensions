@@ -483,6 +483,7 @@
 			});
 			return dialog.canInstall && actionId === 'install' ? dialog.shown : null;
 		} catch {
+			pushToast('error', 'The confirmation could not be shown, so nothing was installed');
 			return null;
 		}
 	}

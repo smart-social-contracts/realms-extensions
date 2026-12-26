@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The payment confirmation names the recipient by principal first; the member's nickname follows, quoted, without
   characters that change the direction of text, and is flagged when another member uses it too.
 - Amounts of a token with 0 or 1 decimals are drawn.
+- A payment is sent only once confirmed: through the host's dialog, or the browser's own where the host has none.
+  When no dialog can be shown, the page says so and sends nothing.
 
 ## [0.3.1] - 2026-12-24
 

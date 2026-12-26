@@ -4,6 +4,7 @@
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
 	import { moneyArg, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
 	import { formatAmount, recipientText, transferOutcome, type Outcome } from './vault';
+	import { askToConfirm, NOT_SHOWN } from '../../../_shared/frontend/confirm';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -243,24 +244,10 @@
 		confirmLabel?: string;
 		danger?: boolean;
 	}): Promise<boolean> {
-		if (typeof ctx.openModal !== 'function') return true;
-		try {
-			const { actionId } = await ctx.openModal({
-				title: opts.title,
-				body: opts.body,
-				actions: [
-					{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
-					{
-						id: 'confirm',
-						label: opts.confirmLabel || 'Confirm',
-						tone: opts.danger ? 'danger' : 'primary',
-					},
-				],
-			});
-			return actionId === 'confirm';
-		} catch {
-			return false;
-		}
+		// The host's dialog, or the browser's own: a payment is never sent unconfirmed.
+		const answer = await askToConfirm(ctx, opts);
+		if (answer === 'unavailable') error = NOT_SHOWN;
+		return answer === 'confirmed';
 	}
 
 	function openSendWithToken(symbol: string) {

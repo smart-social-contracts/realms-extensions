@@ -62,3 +62,13 @@ describe('formatAmount', () => {
 		assert.equal(formatAmount(150_000_000, 8), (1.5).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 }));
 	});
 });
+
+describe('the payment confirmation', () => {
+	it('is never taken as given: the host dialog, or the browser one, and a word when neither shows', async () => {
+		const { readFileSync } = await import('node:fs');
+		const source = readFileSync(new URL('./Vault.svelte', import.meta.url), 'utf8');
+		assert.doesNotMatch(source, /openModal !== 'function'\) return true/);
+		assert.match(source, /const answer = await askToConfirm\(ctx, opts\);/);
+		assert.match(source, /if \(answer === 'unavailable'\) error = NOT_SHOWN;/);
+	});
+});

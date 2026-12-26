@@ -102,3 +102,16 @@ describe('the page', () => {
 		assert.doesNotMatch(source, /confirm\(\s*`Update/);
 	});
 });
+
+describe('a confirmation that cannot open', () => {
+	const source = readFileSync(new URL('./PackageManager.svelte', import.meta.url), 'utf8');
+	const manifest = JSON.parse(readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'));
+
+	it('says nothing was installed', () => {
+		assert.match(source, /catch \{\s*pushToast\('error', 'The confirmation could not be shown, so nothing was installed'\);\s*return null;/);
+	});
+
+	it('is declared, so the bridge opens it in the sandbox', () => {
+		assert.ok(manifest.capabilities.includes('modal'));
+	});
+});
