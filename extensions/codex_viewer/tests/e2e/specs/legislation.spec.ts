@@ -127,6 +127,23 @@ test('a member without admin rights can propose the install and cannot change th
   expect(await page.evaluate(() => (window as any).navigated)).toEqual(['/extensions/voting/proposals/P-21']);
 });
 
+test('whoever holds codex.install calls it, and the page says whether the realm installs or filed a proposal', async ({ page }) => {
+  for (const [permissions, reply, notice] of [
+    [ADMIN, { ok: true, job: 'J-9' }, 'Install J-9 started'],
+    [['codex.install'], { ok: true, proposal: 'P-22' }, 'Proposal P-22 filed'],
+  ] as const) {
+    const base = realm([...permissions]);
+    scenario = { ...base, replies: { ...base.replies, codex_install: reply } };
+    await page.goto(`${url}/extensions/codex_viewer`);
+    await expect(page.getByTestId('install-hint')).toHaveText('If one person may decide it, it installs at once. Otherwise this files a proposal to vote on.');
+    await page.getByRole('button', { name: 'Install eu/es 2.4.0' }).click();
+    await expect.poll(() => notices(page)).toEqual([['success', notice]]);
+    expect(await asked(page, 'codex_install')).toEqual([{ source: 'eu/es', version: '2.4.0' }]);
+    expect(await asked(page, 'proposal_create')).toEqual([]);
+  }
+  await expect(page.getByRole('button', { name: 'Proposal P-22' })).toBeVisible();
+});
+
 test('an admin sets the interval and checks now', async ({ page }) => {
   scenario = realm(ADMIN);
   await page.goto(`${url}/extensions/codex_viewer`);
@@ -254,7 +271,7 @@ test('the page in Spanish', async ({ page }) => {
   await page.goto(`${url}/extensions/codex_viewer`);
   await expect(page.getByRole('heading', { name: 'Legislación en vigor' })).toBeVisible();
   await expect(page.getByTestId('compliance')).toHaveText('Incumple');
-  await expect(page.getByRole('button', { name: 'Proponer instalación' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Instalar eu/es 2.4.0' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Capítulos con fallos' })).toBeVisible();
   await page.screenshot({ path: join(OUT, 'legislation-es.png'), fullPage: true });
 });

@@ -376,11 +376,15 @@
 		if (op === 'codex_install' && 'source' in args && !('manifest' in args)) {
 			return { op, target: 'codex', release: { source: String(args.source), version: String(args.version ?? '') } };
 		}
-		if (op === 'codex_install' && 'checksum' in args) {
-			return { op, target: 'codex', change_list: { url: String(args.url ?? ''), checksum: String(args.checksum) } };
+		const target = UPGRADE_OPS[op];
+		// An address and a checksum name a package's list or, for a codex, a layered one's change list, the same way. The realm
+		// reads the package's name in the argument of that kind only: one under the other's is not what it installs.
+		if (target && 'checksum' in args) {
+			const named = { name: String(args[target] ?? ''), version: String(args.version ?? '') };
+			return { op, target, change_list: { url: String(args.url ?? ''), checksum: String(args.checksum), ...named } };
 		}
-		if (UPGRADE_OPS[op]) {
-			return { op, target: UPGRADE_OPS[op], package_id: args.codex ?? args.extension, version: args.version };
+		if (target) {
+			return { op, target, package_id: args[target], version: args.version };
 		}
 		return { op, args };
 	}
@@ -417,6 +421,8 @@
 			action: p.action ?? null,
 			// How the release an install proposal names stands against the one the realm runs (realms-gos §11.6).
 			release_change: releaseChangeOf(detail?.release_change),
+			// The install an accepted proposal started runs after it, step by step.
+			install_job: String(p.result?.job ?? ''),
 			// What a codex_install would put in place, as the realm describes it (null: a realm that does not say).
 			install: installLinesOf(detail?.install),
 			links: Array.isArray(p.links) ? p.links : [],
@@ -466,14 +472,19 @@
 		});
 	}
 
-	/** A realm read operation's reply, or null when it fails or is not available to the caller. */
-	async function read(name: string, args: Record<string, unknown> = {}): Promise<any> {
+	/** A realm read operation's reply as it came, a refusal too, or null when the realm did not answer. */
+	async function ask(name: string, args: Record<string, unknown> = {}): Promise<any> {
 		try {
-			const reply = await ctx.read(name, args);
-			return reply?.ok ? reply : null;
+			return (await ctx.read(name, args)) ?? null;
 		} catch {
 			return null;
 		}
+	}
+
+	/** A realm read operation's reply, or null when it fails or is not available to the caller. */
+	async function read(name: string, args: Record<string, unknown> = {}): Promise<any> {
+		const reply = await ask(name, args);
+		return reply?.ok ? reply : null;
 	}
 
 	/** A realm operation that changes state; never throws, refusals come back as ``{ ok: false, error }``. */
@@ -1705,7 +1716,10 @@
 										releaseChange={selectedProposal.release_change ?? null}
 										open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
 										{locale}
-										{read}
+										read={ask}
+										{run}
+										department={selectedProposal.org_scope}
+										job={selectedProposal.install_job}
 										loadMonaco={ctx.ui?.loadMonaco}
 									/>
 								{/key}
@@ -1719,7 +1733,11 @@
 								releaseChange={selectedProposal.release_change ?? null}
 								open={['voting', 'accepted', 'execution_scheduled'].includes(selectedProposal.status)}
 								{locale}
-								{read}
+								read={ask}
+								{run}
+								extension={selectedProposalAction.target === 'extension'}
+								department={selectedProposal.org_scope}
+								job={selectedProposal.install_job}
 								loadMonaco={ctx.ui?.loadMonaco}
 							/>
 						{/key}
