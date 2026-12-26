@@ -5,6 +5,7 @@
 	import ExtensionAccess from './ExtensionAccess.svelte';
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
 	import { call, readPages, refusedPermission, type Reply } from './realm';
+	import { nicknameShared, whom } from './whom';
 	import {
 		isNarrowViewport,
 		persistSessionFlag,
@@ -498,7 +499,7 @@
 		if (!selectedUser || !proposeConfirm) return;
 		const { action, profileName } = proposeConfirm;
 		const target = selectedUser.principal;
-		const who = selectedUser.nickname || truncatePrincipal(target);
+		const who = whom(target, selectedUser.nickname); // the principal first: a nickname is whatever its member chose
 		assignLoading = true;
 		error = '';
 		accessDeniedOp = '';
@@ -719,8 +720,13 @@
 				<div class="mb-4 p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-800">
 					{proposeConfirm.action === 'assign' ? 'Assign' : 'Revoke'} "{proposeConfirm.profileName}"
 					{proposeConfirm.action === 'assign' ? 'to' : 'from'}
-					{selectedUser?.nickname || truncatePrincipal(selectedUser?.principal || '')}
+					<span class="font-mono break-all">{whom(selectedUser?.principal || '', selectedUser?.nickname)}</span>
 				</div>
+				{#if selectedUser && nicknameShared(selectedUser.principal, selectedUser.nickname, users)}
+					<p class="mb-4 text-sm text-amber-700" data-testid="nickname-shared">
+						Another member also goes by this nickname: check the principal.
+					</p>
+				{/if}
 				<p class="text-sm text-gray-600 mb-4">Create a proposal? Members will vote on it in <strong>Voting</strong>.</p>
 				<div class="flex justify-end gap-3">
 					<button
