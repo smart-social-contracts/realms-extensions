@@ -44,11 +44,6 @@ export function isRequestLink(link: unknown): link is string {
 	return typeof link === 'string' && link.startsWith(LINK_PREFIX);
 }
 
-/** The QR code image of `link`. */
-export function qrImageUrl(link: string, size = 220): string {
-	return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=8&data=${encodeURIComponent(link)}`;
-}
-
 /** Why an answer was not a verification, in the member's words. */
 export function rejectedReason(answer: string): string {
 	if (answer === 'Expired') return 'The request expired before the phone answered.';
