@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
 	import type { ImportRecord } from '../../../_shared/frontend/import-order.ts';
 	import { ownFile } from '../../../_shared/frontend/own-library.ts';
@@ -11,8 +12,10 @@
 		formatEta,
 		keptLetters,
 		nextMintBatch,
+		ownJob,
 		parseCitizenRows,
 		stillWorks,
+		storedJob,
 		type CitizenRow,
 		type LetterJobState,
 		type MintedLetter,
@@ -314,7 +317,7 @@
 				id: l.id,
 				name: l.name,
 				quarter: String(job.rows.find((r) => r.id === l.id)?.raw.quarter ?? ''),
-				url: letterJoinUrlFromWindow(l.code),
+				url: l.code ? letterJoinUrlFromWindow(l.code) : '',
 			}));
 			pendingTotal = pending.length;
 		} catch (e: any) {
@@ -333,9 +336,22 @@
 		}
 	}
 
+	/** Who is signed in now (ctx.principal): the saved letters are theirs only. */
+	let signedIn = $state('');
+
+	/** The job this browser saved, if the one signed in started it; another's, or one saved before jobs named who started
+	 *  them, is cleared, so that whoever uses the browser next reads no names, addresses or codes. */
+	async function ownSavedJob(): Promise<LetterJobState | null> {
+		if (!signedIn) return null; // nobody signed in yet: neither read nor clear what an owner may come back to
+		const stored = await loadLetterJob();
+		const own = ownJob(stored, signedIn);
+		if (stored && !own) await clearLetterJob();
+		return own;
+	}
+
 	async function refreshSavedLetterJob() {
 		try {
-			savedLetterJob = await loadLetterJob();
+			savedLetterJob = await ownSavedJob();
 			if (savedLetterJob?.settings) letterSettings = { ...savedLetterJob.settings };
 		} catch {
 			savedLetterJob = null;
@@ -409,14 +425,14 @@
 		const source = parseLetterSource();
 		if (!source) return;
 		if (!(await joinAddressConfirmed())) return;
-		const job = emptyJob(source.rows, source.fingerprint, { ...letterSettings });
+		const job = emptyJob(source.rows, source.fingerprint, { ...letterSettings }, signedIn);
 		job.minted = keptLetters(job.rows, letterJob ?? savedLetterJob);
 		await runLetterJob(job);
 	}
 
 	async function resumeLetterJob(existing?: LetterJobState | null) {
 		if (!settingsAreUsable()) return;
-		const job = existing ?? (await loadLetterJob());
+		const job = existing ?? (await ownSavedJob());
 		if (!job?.rows?.length) {
 			addToast('Nothing to resume — generate letters from the JSON first', 'error');
 			return;
@@ -486,7 +502,10 @@
 		await loadCensus();
 	}
 
-	const keepJob = (job: LetterJobState) => saveLetterJob($state.snapshot(job) as LetterJobState);
+	// What the browser keeps: no code of a letter already downloaded, and of a finished job only the census (storedJob).
+	// A run still going when its owner signs out keeps nothing more.
+	const keepJob = (job: LetterJobState) =>
+		job.owner && job.owner === signedIn ? saveLetterJob(storedJob($state.snapshot(job) as LetterJobState)) : Promise.resolve();
 
 	async function runLetterJob(started: LetterJobState) {
 		letterJob = started;
@@ -579,8 +598,24 @@
 	);
 
 	$effect(() => {
-		refreshSavedLetterJob().then(loadCensus);
+		// The saved letters follow who is signed in: signing out, or another person signing in, stops a run and clears
+		// them here (ownSavedJob).
+		const unsubscribe = ctx.principal?.subscribe?.((p: string) =>
+			untrack(() => {
+				const was = signedIn;
+				signedIn = String(p || '');
+				if (was !== signedIn && was) {
+					if (letterJob) letterJob.paused = true;
+					letterJob = null;
+					savedLetterJob = null;
+					if (!signedIn) void clearLetterJob(); // signed out: the next person at this browser reads none of it
+				}
+				refreshSavedLetterJob().then(loadCensus);
+			}),
+		);
+		if (!unsubscribe) untrack(() => refreshSavedLetterJob().then(loadCensus));
 		prepareLetterBranding().catch(() => {}); // the name in the form's example; a batch reads it again and says why not
+		return () => unsubscribe?.();
 	});
 </script>
 
