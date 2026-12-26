@@ -38,6 +38,8 @@ export type LetterJobState = {
 	paused: boolean;
 	startedAt: number;
 	doneAt?: number;
+	/** The principal that started the job: this browser keeps it for them only (``ownJob``). */
+	owner?: string;
 };
 
 export type ParseError = { index: number; id?: string; error: string };
@@ -125,7 +127,7 @@ export function parseCitizenRows(records: unknown[]): {
 
 /** Whether ``letter`` can still be printed: its code works. One minted before letters had a date has none. */
 export function stillWorks(letter: MintedLetter | undefined, now = Date.now()): letter is MintedLetter {
-	return !!letter?.expires_at && letter.expires_at * 1000 > now;
+	return !!letter?.code && !!letter.expires_at && letter.expires_at * 1000 > now;
 }
 
 /**
@@ -166,7 +168,7 @@ export function fingerprintJson(text: string): string {
 	return (hash >>> 0).toString(16);
 }
 
-export function emptyJob(rows: CitizenRow[], jsonFingerprint: string, settings: LetterSettings): LetterJobState {
+export function emptyJob(rows: CitizenRow[], jsonFingerprint: string, settings: LetterSettings, owner = ''): LetterJobState {
 	return {
 		jsonFingerprint,
 		settings,
@@ -176,6 +178,40 @@ export function emptyJob(rows: CitizenRow[], jsonFingerprint: string, settings: 
 		downloaded: [],
 		paused: false,
 		startedAt: Date.now(),
+		owner,
+	};
+}
+
+/** ``job`` when ``principal``, signed in, started it and it still holds a code that works; null for anyone else,
+ *  signed out included, for a job kept before jobs named who started them (the browser may be another person's now),
+ *  and for an unfinished job whose codes have all expired, which nothing can print any more. */
+export function ownJob(job: LetterJobState | null, principal: string, now = Date.now()): LetterJobState | null {
+	if (!job || !principal || job.owner !== principal) return null;
+	const letters = Object.values(job.minted ?? {});
+	const lapsed = !job.doneAt && letters.length > 0 && letters.every((letter) => !letter.expires_at || letter.expires_at * 1000 <= now);
+	return lapsed ? null : job;
+}
+
+/**
+ * What this browser keeps of ``job``: no letter's code once its PDF is downloaded, and once the job is done none of the
+ * names, addresses and codes either, only the ids and the invites behind them, for the census of who joined.
+ */
+export function storedJob(job: LetterJobState): LetterJobState {
+	const downloaded = new Set(job.downloaded);
+	if (job.doneAt) {
+		return {
+			...job,
+			rows: job.rows.map((row) => ({ id: row.id, name: '', address: '', raw: {} })),
+			minted: Object.fromEntries(
+				Object.entries(job.minted).map(([id, l]) => [id, { id, name: '', address: '', code: '', invite: l.invite, join_path: '', issued_at: l.issued_at, expires_at: l.expires_at }]),
+			),
+		};
+	}
+	return {
+		...job,
+		minted: Object.fromEntries(
+			Object.entries(job.minted).map(([id, l]) => [id, downloaded.has(id) ? { ...l, code: '', join_url: undefined } : l]),
+		),
 	};
 }
 

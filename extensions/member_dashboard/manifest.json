@@ -1,6 +1,6 @@
 {
   "name": "member_dashboard",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "All about your membership to this realm in one place.",
   "author": "Smart Social Contracts",
   "system": true,
@@ -12,13 +12,11 @@
   ],
   "operations": [
     "me",
-    "realm_info",
     "my_invoices",
     "invoice_check",
     "notification_list",
     "notification_read",
-    "extension_list",
-    "token_catalog"
+    "extension_list"
   ],
   "permissions": [],
   "profiles": [

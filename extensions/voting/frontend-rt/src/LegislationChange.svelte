@@ -76,6 +76,9 @@
 	let files = $state<PackageFile[] | null>(null);
 	let info = $state<PackageInfo | null>(null);
 	let failure = $state('');
+	// The realm does not install by address (a realm of an earlier release): unlike a package this page cannot read, which
+	// the realm reads again and may still install.
+	let unsupported = $state(false);
 	// The codex the realm runs ("" and no chapters when it runs none, or one of the earlier kind); null while unknown.
 	let running = $state<{ id: string; chapters: Record<string, { sha256: string }> } | null>(null);
 	let report = $state<Fetched | null>(null);
@@ -113,6 +116,7 @@
 		files = fetched.ok ? readPackageList(fetched.text, changeList.url) : null;
 		if (byAddress === false && (extension || files)) {
 			failure = t('address_unsupported'); // what is there is not what this realm would install
+			unsupported = true;
 			return;
 		}
 		if (!fetched.ok) {
@@ -184,6 +188,9 @@
 		{/if}
 	{:else if failure}
 		<p class="text-sm text-red-700" data-testid="change-failure">{t(extension || files ? 'package_unreadable' : 'change_unreadable', { reason: failure })}</p>
+		{#if (extension || files) && !unsupported}
+			<p class="text-sm text-gray-700" data-testid="package-may-install">{t('package_may_install')}</p>
+		{/if}
 	{:else if files}
 		<PackageInstall {files} {info} kind={extension ? 'extension' : 'codex'} />
 	{:else if !list}

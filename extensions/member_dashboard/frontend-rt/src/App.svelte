@@ -16,12 +16,9 @@
 		formatInvoicePaidDate,
 		formatRelativeTime,
 		getGreeting,
-		getPaymentCliCommand,
 		getStatusColor,
-		clipboardCopy,
 		citizenshipFromRealm,
 		type RealmIdentity,
-		decimalsBySymbol,
 		invoiceFromRealm,
 		notificationFromRealm,
 		type RealmInvoice,
@@ -90,7 +87,6 @@
 	let paymentInfo: Record<string, unknown> | null = $state(null);
 	let paymentLoading = $state(false);
 	let selectedRecord: Record<string, unknown> | null = $state(null);
-	let copied = $state(false);
 
 	let ctx: ExtensionClient | null = null;
 	let narrow = $state(isNarrowViewport());
@@ -183,15 +179,9 @@
 		invoiceLoading = true;
 		invoiceError = '';
 		try {
-			const [mine, catalog, info] = await Promise.all([
-				op<{ invoices?: RealmInvoice[] }>('my_invoices', { count: 100 }),
-				op<{ tokens?: { symbol: string; decimals?: number }[] }>('token_catalog').catch(() => ({ tokens: [] })),
-				op<{ realm?: { accounting_currency?: string; accounting_currency_decimals?: number } }>('realm_info').catch(
-					() => ({ realm: {} }),
-				),
-			]);
-			const decimals = decimalsBySymbol(catalog.tokens ?? [], info.realm);
-			invoiceData = { invoices: (mine.invoices ?? []).map((inv) => invoiceFromRealm(inv, decimals)) };
+			// Each invoice carries its own token's decimals and ledger (my_invoices): no catalog is guessed from.
+			const mine = await op<{ invoices?: RealmInvoice[] }>('my_invoices', { count: 100 });
+			invoiceData = { invoices: (mine.invoices ?? []).map((inv) => invoiceFromRealm(inv)) };
 		} catch (e) {
 			invoiceError = bridgeErrorFields(e).message;
 		} finally {
@@ -259,21 +249,9 @@
 		queueMicrotask(reportHeight);
 	}
 
-	async function copyCliCommand(text: string) {
-		const ok = await clipboardCopy(text);
-		if (ok) {
-			copied = true;
-			setTimeout(() => {
-				copied = false;
-			}, 2000);
-		}
-	}
-
 	function invoicePaidBody(record: Record<string, unknown>, alreadyPaid: boolean): string {
 		const desc = String(record.metadata || t('invoice_unnamed')).trim() || t('invoice_unnamed');
-		const amount = record.amount != null && record.amount !== '' ? String(record.amount) : '';
-		const currency = record.currency ? String(record.currency) : '';
-		const amountBit = [amount, currency].filter(Boolean).join(' ');
+		const amountBit = record.amount_text ? String(record.amount_text) : '';
 		const paidOn = formatInvoicePaidDate(record.paid_on as string | null | undefined);
 		const when = paidOn !== '—' ? t('invoice_paid_on', { date: paidOn }) : '';
 		const key = alreadyPaid
@@ -809,7 +787,7 @@
 												</div>
 												<div class="shrink-0 text-right">
 													<div class="font-semibold text-gray-900 dark:text-white">
-														{record.amount} {record.currency}
+														{record.amount_text}
 													</div>
 													<span
 														class={cn(
@@ -973,17 +951,41 @@
 												>{paymentInfo.principal}</code
 											>
 										</div>
-										{#if paymentInfo.amount_human != null}
-											<div>
-												<label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-													>Exact Amount to Send</label
-												>
+										<div>
+											<label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
+												>Exact Amount to Send</label
+											>
+											{#if paymentInfo.amount_human != null}
 												<code
 													class="block rounded border border-blue-200 bg-blue-50 px-3 py-2 font-mono text-lg font-bold text-blue-800 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-200"
-													>{paymentInfo.amount_human} {paymentInfo.currency}</code
+													data-testid="amount-to-send">{paymentInfo.amount_human} {paymentInfo.currency}</code
 												>
 												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-													The unique last digits identify your invoice — send this <strong>exact</strong> amount.
+													{paymentInfo.amount_raw} base units of a token with {paymentInfo.decimals} decimals. The unique last digits
+													identify your invoice — send this <strong>exact</strong> amount.
+												</p>
+											{:else}
+												<code
+													class="block rounded border border-amber-200 bg-amber-50 px-3 py-2 font-mono text-lg font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+													data-testid="amount-to-send">{paymentInfo.amount_raw} base units of {paymentInfo.currency}</code
+												>
+												<p class="mt-1 text-xs text-amber-800 dark:text-amber-200">
+													The realm did not say how many decimals {paymentInfo.currency} has: this is the amount in the token's
+													smallest units. Check the token's decimals in your wallet before you send.
+												</p>
+											{/if}
+										</div>
+										{#if paymentInfo.ledger}
+											<div>
+												<label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
+													>Token Ledger (Canister ID)</label
+												>
+												<code
+													class="block break-all rounded bg-gray-100 px-3 py-2 font-mono text-sm text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+													data-testid="token-ledger">{paymentInfo.ledger}</code
+												>
+												<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+													Pay with {paymentInfo.currency} from this ledger only: the realm checks the payment there.
 												</p>
 											</div>
 										{/if}
@@ -1007,19 +1009,6 @@
 										<p class="text-sm text-amber-800 dark:text-amber-200">{paymentInfo.note}</p>
 									</div>
 								{/if}
-								<div>
-									<h4 class="mb-2 font-semibold text-gray-900 dark:text-white">CLI command (icp)</h4>
-									<div class="relative rounded-lg bg-gray-900 p-4">
-										<pre class="font-mono text-sm whitespace-pre-wrap text-green-400"
-											>{getPaymentCliCommand(paymentInfo)}</pre
-										>
-										<button
-											onclick={() => copyCliCommand(getPaymentCliCommand(paymentInfo))}
-											class="absolute top-2 right-2 rounded p-2 text-sm text-gray-400 transition-colors hover:bg-gray-700 hover:text-white"
-											>{copied ? '✓' : '📋'}</button
-										>
-									</div>
-								</div>
 							{:else}
 								<p class="py-4 text-center text-red-600 dark:text-red-400">Failed to load payment details.</p>
 							{/if}

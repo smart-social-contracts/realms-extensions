@@ -12,12 +12,17 @@ functions. This check reads every ``frontend-rt/src`` and names, for each extens
 
 It reads names written out as strings; an operation named at run time (``ctx[kind](…)``) is not seen.
 
+It also names any file git tracks in a ``dist/`` folder of an extension. A page is built from its sources and its
+lockfile (``npm ci --ignore-scripts && npm run build``) where it is used: a committed build would be served in place of
+the sources wherever a tool takes an existing ``dist/index.js`` as built.
+
 Usage: python3 .github/scripts/declared_operations.py [extensions_dir]
 """
 
 import json
 import os
 import re
+import subprocess
 import sys
 
 CALL = re.compile(r"""\b(?:read|run)\s*(?:<[^>]*>)?\(\s*['"]([a-z][a-z0-9_]*)['"]""")
@@ -86,9 +91,21 @@ def check(extensions_dir):
     return found
 
 
+def tracked_builds(extensions_dir, tracked=None):
+    """The files git tracks under a ``dist/`` folder of the extensions in ``extensions_dir``, as paths from it.
+    ``tracked`` is the list ``git ls-files`` gives there; outside a git checkout there is none to name."""
+    if tracked is None:
+        out = subprocess.run(["git", "-C", extensions_dir, "ls-files", "-z", "--", "."], capture_output=True, text=True)
+        tracked = [path for path in out.stdout.split("\0") if path] if out.returncode == 0 else []
+    return sorted(path for path in tracked if "dist" in path.split("/")[:-1])
+
+
 def main(argv):
     root = argv[1] if len(argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "..", "extensions")
-    found = check(root)
+    found = check(root) + [
+        f"{path}: a build is tracked; a page is built from its sources, and its dist/ is not committed"
+        for path in tracked_builds(root)
+    ]
     for line in found:
         print(line)
     return 1 if found else 0

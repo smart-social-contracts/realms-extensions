@@ -41,4 +41,12 @@ describe('the openings a reveal sends', () => {
 		]);
 		assert.equal(unopenedText(unopened), 'B-1, B-2 could not be read here; B-3: its price and nonce do not match its commitment');
 	});
+
+	it('opens a price sealed above 2^53 as its digits', async () => {
+		const digits = '9007199254740993';
+		const bid = { id: 'B-9', payload_hash: `sha256:${await sha256Hex(`${digits}:n9`)}` };
+		const { openings, unopened } = await openingsOf([bid], async () => ({ price: digits, nonce: 'n9' }), sha256Hex);
+		assert.deepEqual(openings, { 'B-9': { price: digits, nonce: 'n9' } });
+		assert.deepEqual(unopened, []);
+	});
 });

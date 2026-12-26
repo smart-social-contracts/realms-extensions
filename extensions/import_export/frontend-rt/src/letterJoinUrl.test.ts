@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	buildLetterJoinUrl,
 	isRawCanisterHost,
+	letterJoinPreview,
 	letterJoinUrlFromWindow,
 	parseRealmSlugFromPath,
 	resolveLetterJoinLocation,
@@ -54,14 +55,11 @@ describe('letter join URL', () => {
 		);
 	});
 
-	it('uses parent portal host+slug when the letter UI is the canister iframe', () => {
+	it("uses the realm's portal_url when the letter UI is the canister iframe", () => {
 		const loc = resolveLetterJoinLocation({
 			origin: 'https://frontend-cai.icp0.io',
 			pathname: '/extensions/import_export',
-			search: '?portal=1&slug=acme-demo',
-			ancestorOrigins: ['https://staging.gos.earth'],
-			referrer: 'https://staging.gos.earth/r/acme-demo/extensions/import_export',
-			portalUrl: 'https://staging.gos.earth',
+			portalUrl: 'https://staging.gos.earth/r/acme-demo',
 		});
 		assert.equal(loc.via, 'portal');
 		assert.equal(loc.slug, 'acme-demo');
@@ -86,7 +84,7 @@ describe('letter join URL', () => {
 		assert.ok(!url.includes('/r/'));
 	});
 
-	it('ignores baked portal_url unless the iframe is actually embedded', () => {
+	it('ignores a portal_url that names no realm', () => {
 		const loc = resolveLetterJoinLocation({
 			origin: 'https://frontend-cai.icp0.io',
 			pathname: '/extensions/import_export',
@@ -96,29 +94,48 @@ describe('letter join URL', () => {
 		assert.equal(buildLetterJoinUrl('X', loc), 'https://frontend-cai.icp0.io/join?code=X');
 	});
 
-	it('may use configured portal_url only when portal=1 and slug are present', () => {
+	it("uses a portal_url only with the realm's own /r/<slug>, never a slug the query names", () => {
 		const loc = resolveLetterJoinLocation({
 			origin: 'https://frontend-cai.icp0.io',
 			pathname: '/extensions/import_export',
-			search: '?portal=1&slug=acme-demo',
 			portalUrl: 'https://test.gos.earth',
 		});
+		assert.equal(buildLetterJoinUrl('Z', loc), 'https://frontend-cai.icp0.io/join?code=Z');
 		assert.equal(
-			buildLetterJoinUrl('Z', loc),
+			buildLetterJoinUrl('Z', resolveLetterJoinLocation({ origin: 'https://frontend-cai.icp0.io', portalUrl: 'https://test.gos.earth/r/acme-demo/' })),
 			'https://test.gos.earth/r/acme-demo/join?code=Z',
 		);
 	});
 
-	it('overrides a raw canister join_path from the host mint', () => {
-		const joinUrl = letterJoinUrlFromWindow('HOST-1', {
+	it('never takes the origin or the slug from the referrer, the frames around the page or its query', () => {
+		const evil = {
 			location: {
 				origin: 'https://frontend-cai.icp0.io',
 				pathname: '/extensions/import_export',
-				search: '?portal=1&slug=acme-demo',
-				ancestorOrigins: ['https://staging.gos.earth'],
+				search: '?portal=1&slug=x',
+				ancestorOrigins: ['https://evil.example'],
 			},
-			document: { referrer: 'https://staging.gos.earth/r/acme-demo/extensions/import_export' },
-		});
+			document: { referrer: 'https://evil.example/r/x/extensions/import_export' },
+		};
+		assert.equal(letterJoinUrlFromWindow('C-9', evil, ''), 'https://frontend-cai.icp0.io/join?code=C-9');
+		assert.equal(
+			letterJoinUrlFromWindow('C-9', evil, 'https://staging.gos.earth/r/acme-demo'),
+			'https://staging.gos.earth/r/acme-demo/join?code=C-9',
+		);
+	});
+
+	it('shows the address the letters point to before it generates them', () => {
+		const win = { location: { origin: 'https://frontend-cai.icp0.io', pathname: '/extensions/import_export' } };
+		assert.equal(letterJoinPreview(win, 'https://staging.gos.earth/r/acme-demo'), 'https://staging.gos.earth/r/acme-demo/join?code=…');
+		assert.equal(letterJoinPreview(win, ''), 'https://frontend-cai.icp0.io/join?code=…');
+	});
+
+	it('overrides a raw canister join_path from the host mint', () => {
+		const joinUrl = letterJoinUrlFromWindow(
+			'HOST-1',
+			{ location: { origin: 'https://frontend-cai.icp0.io', pathname: '/extensions/import_export' } },
+			'https://staging.gos.earth/r/acme-demo',
+		);
 		assert.equal(joinUrl, 'https://staging.gos.earth/r/acme-demo/join?code=HOST-1');
 		const printed = prepareLetterForPdf({
 			id: 'C-1',

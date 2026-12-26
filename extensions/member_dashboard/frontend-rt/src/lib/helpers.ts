@@ -22,6 +22,10 @@ export type RealmInvoice = {
 	reason?: string;
 	paid_at?: number;
 	pay_to?: { owner: string; subaccount: string };
+	/** The decimals of the invoice's token, which `amount` counts base units of; null when the realm holds no token for it. */
+	decimals?: number | null;
+	/** The ledger the realm checks the payment on. */
+	ledger?: string;
 };
 
 export type RealmNotification = {
@@ -52,18 +56,10 @@ function capitalize(s: string): string {
 	return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-/** Decimals by symbol: the token catalog's, and the realm's own accounting currency, which is in no catalog when it is
- *  a token of the realm's own (a demo's DEMO). Without it, its invoices read in raw units (8600000000 for 86). */
-export function decimalsBySymbol(
-	tokens: { symbol: string; decimals?: number }[],
-	realm?: { accounting_currency?: string; accounting_currency_decimals?: number },
-): Map<string, number> {
-	const out = new Map(tokens.map((t) => [t.symbol, Number(t.decimals ?? 0)]));
-	const own = realm?.accounting_currency;
-	if (own && realm?.accounting_currency_decimals != null && !out.has(own)) {
-		out.set(own, Number(realm.accounting_currency_decimals));
-	}
-	return out;
+/** The decimals the realm gives for an invoice's token, or null: a whole number from 0 to 36, nothing else. */
+export function invoiceDecimals(inv: RealmInvoice): number | null {
+	const d = inv.decimals;
+	return typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 36 ? d : null;
 }
 
 /** An invoice's reason as a member reads it: the realm gives a tax bill the reason ``TaxDeclaration:<id>``. */
@@ -72,13 +68,18 @@ export function invoiceDescription(reason?: string): string {
 	return tax ? `Tax declaration ${tax[1]}` : (reason ?? '');
 }
 
-/** A ``my_invoices`` row as the dashboard shows it; ``decimals`` by symbol (raw units when unknown). */
-export function invoiceFromRealm(inv: RealmInvoice, decimals: Map<string, number>): Record<string, unknown> {
-	const places = decimals.get(inv.symbol);
-	const human = places == null ? String(inv.amount) : formatUnits(inv.amount, places);
+/**
+ * A ``my_invoices`` row as the dashboard shows it. The amount reads in tokens by the decimals the realm gives for the
+ * invoice's own token, and as base units, said so, when it gives none: it is never read by another token's decimals.
+ */
+export function invoiceFromRealm(inv: RealmInvoice): Record<string, unknown> {
+	const places = invoiceDecimals(inv);
+	const raw = String(inv.amount);
+	const human = places == null ? null : formatUnits(inv.amount, places);
 	return {
 		id: inv.id,
-		amount: human,
+		amount: human ?? `${raw} base units`,
+		amount_text: human != null ? `${human} ${inv.symbol}` : `${raw} base units of ${inv.symbol}`,
 		currency: inv.symbol,
 		status: capitalize(inv.status),
 		metadata: invoiceDescription(inv.reason),
@@ -88,7 +89,9 @@ export function invoiceFromRealm(inv: RealmInvoice, decimals: Map<string, number
 			principal: inv.pay_to?.owner ?? '',
 			subaccount: inv.pay_to?.subaccount ?? '',
 			amount_human: human,
-			amount_raw: String(inv.amount),
+			amount_raw: raw,
+			decimals: places,
+			ledger: typeof inv.ledger === 'string' ? inv.ledger : '',
 			currency: inv.symbol,
 		},
 	};
@@ -298,17 +301,6 @@ export function getStatusColor(status: string): string {
 		default:
 			return 'bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-400';
 	}
-}
-
-export function getPaymentCliCommand(info: Record<string, unknown> | null): string {
-	if (!info) return '';
-	const token = String(info.currency || 'token').toLowerCase();
-	const subaccount = info.subaccount ? `; subaccount = opt blob "${hexToBlob(String(info.subaccount))}"` : '';
-	return `icp canister call ${token}_backend icrc1_transfer '(record { to = record { owner = principal "${info.principal}"${subaccount} }; amount = ${info.amount_raw ?? 0} })' -e ic`;
-}
-
-function hexToBlob(hex: string): string {
-	return hex.replace(/../g, (b) => `\\${b}`);
 }
 
 export function entries(obj: unknown): [string, unknown][] {

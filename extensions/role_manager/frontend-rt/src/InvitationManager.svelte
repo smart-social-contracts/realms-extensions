@@ -6,6 +6,7 @@
 	} from '../../../_shared/frontend/mobile-chrome';
 	import { call, readPages, refusedPermission } from './realm';
 	import { emailInvitation, normalizeAddress, refusalKey } from './inviteMail';
+	import { EXPIRY_HINT, expiresIn } from './inviteExpiry';
 	import { loadExtensionI18n, t } from './lib/i18n';
 
 	let { ctx, profileNames = [] }: { ctx: any; profileNames?: string[] } = $props();
@@ -83,11 +84,16 @@
 		mailError = '';
 
 		try {
-			const hours = Math.max(0, Math.trunc(Number(expiresInHours)) || 0);
+			// The realm reads 0 as never: only a whole number of hours from 1 is sent.
+			const expires_in = expiresIn(expiresInHours);
+			if (expires_in === null) {
+				addToast(EXPIRY_HINT, 'error');
+				return;
+			}
 			const reply = await call(ctx, true, 'invite_create', {
 				profile,
 				max_uses: Math.max(1, Math.trunc(Number(maxUses)) || 1),
-				expires_in: hours * 3600,
+				expires_in,
 			});
 			const code = reply.ok ? String(reply.invite?.code ?? '') : '';
 			if (!code) {
@@ -311,6 +317,8 @@
 					id="inv-expiry"
 					type="number"
 					min="1"
+					step="1"
+					required
 					bind:value={expiresInHours}
 					class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
 				/>

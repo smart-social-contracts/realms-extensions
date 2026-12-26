@@ -31,7 +31,7 @@
 		type PublishedRelease,
 	} from './published';
 	import { chapterFile, chapterLanguage } from './source';
-	import { citedLegislation, explainQuestion, type Standing } from './explain';
+	import { explainQuestion, type Standing } from './explain';
 	import { t } from './lib/i18n';
 
 	let { ctx }: { ctx: any } = $props();
@@ -671,7 +671,6 @@
 				layer: codex.layer ?? '',
 				standing,
 				runsFile,
-				legislation: citedLegislation(code),
 				// The whole chapter is named by its file, not by "lines 1 to its end".
 				range: selected ? range : null,
 				language: codex.language,

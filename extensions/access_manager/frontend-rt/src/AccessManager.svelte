@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { askToConfirm, NOT_SHOWN } from '../../../_shared/frontend/confirm';
 	import { description as extensionDescription } from '../../manifest.json';
 	import {
 		isNarrowViewport,
@@ -145,24 +146,10 @@
 		confirmLabel?: string;
 		danger?: boolean;
 	}): Promise<boolean> {
-		if (typeof ctx.openModal !== 'function') return true;
-		try {
-			const { actionId } = await ctx.openModal({
-				title: opts.title,
-				body: opts.body,
-				actions: [
-					{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
-					{
-						id: 'confirm',
-						label: opts.confirmLabel || 'Confirm',
-						tone: opts.danger ? 'danger' : 'primary',
-					},
-				],
-			});
-			return actionId === 'confirm';
-		} catch {
-			return false;
-		}
+		// The host's dialog, or the browser's own: nothing is revoked or removed unconfirmed.
+		const answer = await askToConfirm(ctx, opts);
+		if (answer === 'unavailable') notify(NOT_SHOWN, 'error');
+		return answer === 'confirmed';
 	}
 
 	async function call(kind: 'read' | 'run', name: string, args: Record<string, unknown> = {}): Promise<any> {

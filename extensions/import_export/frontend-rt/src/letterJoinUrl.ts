@@ -49,11 +49,6 @@ function originOf(raw: string): URL | null {
 	}
 }
 
-function listLike(value: ArrayLike<string> | undefined): string[] {
-	if (!value) return [];
-	return Array.from(value).map(String).filter(Boolean);
-}
-
 export function configuredPortalUrl(
 	globalObj: { __CANISTER_IDS?: { portal_url?: string } } = globalThis as {
 		__CANISTER_IDS?: { portal_url?: string };
@@ -62,64 +57,46 @@ export function configuredPortalUrl(
 	return String(globalObj.__CANISTER_IDS?.portal_url || '').trim();
 }
 
+/**
+ * Where a registration letter's join link points: the realm's own portal page (``portal_url`` in the realm's
+ * /canister_ids.js, ``https://<portal>/r/<slug>``), or else the page's own location: its origin, with the slug of its
+ * own ``/r/<slug>`` path when it is served on a portal, else the realm's own /join. Never the referrer, the frames
+ * around the page nor its query (``?slug=``): whoever links to the page or frames it chooses those, and a letter's
+ * one-use code would go to their site.
+ */
 export function resolveLetterJoinLocation(
 	input: {
 		origin?: string;
 		href?: string;
 		pathname?: string;
-		search?: string;
-		referrer?: string;
-		ancestorOrigins?: string[];
 		portalUrl?: string;
 	},
 ): LetterJoinLocation {
+	const portal = originOf(input.portalUrl || '');
+	const portalSlug = portal ? parseRealmSlugFromPath(portal.pathname) : null;
+	if (portal && portalSlug && !isRawCanisterHost(portal.hostname)) {
+		return { origin: portal.origin, slug: portalSlug, via: 'portal' };
+	}
+
 	let origin = String(input.origin || '').replace(/\/+$/, '');
 	let pathname = String(input.pathname || '');
-	let search = String(input.search || '');
 	if (input.href) {
 		const page = originOf(input.href);
 		if (page) {
 			origin = origin || page.origin;
 			pathname = pathname || page.pathname;
-			search = search || page.search;
 		}
 	}
-
-	const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
-	const pathSlug = parseRealmSlugFromPath(pathname);
-	const querySlug = (params.get('slug') || '').trim() || null;
-	const embedded = params.get('portal') === '1';
-
 	let pageHost = '';
 	try {
 		pageHost = origin ? new URL(origin).hostname : '';
 	} catch {
 		pageHost = '';
 	}
-
+	const pathSlug = parseRealmSlugFromPath(pathname);
 	if (pathSlug && origin && !isRawCanisterHost(pageHost)) {
 		return { origin, slug: pathSlug, via: 'portal' };
 	}
-
-	const parentCandidates = [...(input.ancestorOrigins || []), input.referrer || ''];
-	for (const raw of parentCandidates) {
-		const parent = originOf(raw);
-		if (!parent || isRawCanisterHost(parent.hostname)) continue;
-		const slug = parseRealmSlugFromPath(parent.pathname) || querySlug || pathSlug;
-		if (slug) {
-			return { origin: parent.origin, slug, via: 'portal' };
-		}
-	}
-
-	// iframe embed: we know there is a portal, but cannot read parent.location.
-	// Use host-provided portal_url only in that case — never as a CLI fallback.
-	if (embedded && querySlug) {
-		const configured = originOf(input.portalUrl || '');
-		if (configured && !isRawCanisterHost(configured.hostname)) {
-			return { origin: configured.origin, slug: querySlug, via: 'portal' };
-		}
-	}
-
 	return { origin, slug: null, via: 'fallback' };
 }
 
@@ -128,15 +105,7 @@ export function resolveLetterJoinLocationFromWindow(
 	portalUrl = configuredPortalUrl(),
 ): LetterJoinLocation {
 	const loc = win.location || {};
-	return resolveLetterJoinLocation({
-		origin: loc.origin,
-		href: loc.href,
-		pathname: loc.pathname,
-		search: loc.search,
-		referrer: win.document?.referrer,
-		ancestorOrigins: listLike(loc.ancestorOrigins),
-		portalUrl,
-	});
+	return resolveLetterJoinLocation({ origin: loc.origin, href: loc.href, pathname: loc.pathname, portalUrl });
 }
 
 export function buildLetterJoinUrl(code: string, loc: LetterJoinLocation): string {
@@ -146,6 +115,15 @@ export function buildLetterJoinUrl(code: string, loc: LetterJoinLocation): strin
 		return `${origin}/r/${encodeURIComponent(loc.slug)}/join?${q}`;
 	}
 	return origin ? `${origin}/join?${q}` : `/join?${q}`;
+}
+
+/** The address the letters' links and QR codes point to, as the page shows it before it generates them: the join
+ *  link with ``…`` for each letter's own code. */
+export function letterJoinPreview(
+	win: LetterJoinWindow = globalThis as LetterJoinWindow,
+	portalUrl = configuredPortalUrl(),
+): string {
+	return buildLetterJoinUrl('', resolveLetterJoinLocationFromWindow(win, portalUrl)) + '…';
 }
 
 export function letterJoinUrlFromWindow(

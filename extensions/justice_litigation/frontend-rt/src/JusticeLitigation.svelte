@@ -5,6 +5,16 @@
 		isNarrowViewport,
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
+	import {
+		RESPONDENT_UNREAD,
+		courtLabel,
+		defaultChosen,
+		operatingCourts,
+		partyRef,
+		readersOf,
+		readersSentence,
+		type Court,
+	} from './readers';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -128,10 +138,20 @@
 	let directoryLoaded = $state(false);
 	let directoryLoading = $state(false);
 	let showDefendantSuggestions = $state(false);
-	// Departments (court operators) and the justice staff a description is encrypted for.
+	// Departments, for the court form's operator.
 	let departments: string[] = $state([]);
-	let justiceStaff: string[] = $state([]);
 	let departmentsLoaded = false;
+	// The courts a private description may be shared with (court_list), and who reads it: the claimant and the people of
+	// the chosen courts, less the respondent's (readers.ts). ``missing``: a realm without court_list.
+	let courts: Court[] = $state([]);
+	let courtsState: 'loading' | 'ready' | 'missing' | 'failed' = $state('loading');
+	let chosenCourts: string[] = $state([]);
+	let readers: string[] = $state([]);
+	let readersReady = $state(false);
+	/** The respondent's people could not be read: no description is sent privately, since they could be among its readers. */
+	let respondentUnread = $state(false);
+	let privateFiling = $derived(courtsState === 'ready' && courts.length > 0);
+	let chosen = $derived(courts.filter((court) => chosenCourts.includes(court.id)));
 
 	let defendantSuggestions = $derived.by(() => {
 		const q = formDefendant.trim().toLowerCase();
@@ -174,6 +194,53 @@
 	let hasDefendant = $derived(
 		(!!selectedDefendantEntry || !!defendantPrincipal.trim()) && !crossRealmDefendant,
 	);
+	/** The respondent as dispute_file takes it: ``Department:<id>``, ``Kind:<id>`` typed, or ``User:<principal>``. */
+	let respondentRef = $derived(
+		selectedDefendantEntry?.kind === 'department'
+			? `Department:${selectedDefendantEntry.id}`
+			: partyRef(String(selectedDefendantEntry?.principal || defendantPrincipal)),
+	);
+
+	/** Every court of the realm, page by page; ``missing`` on a realm without court_list, which cannot say who runs them. */
+	async function loadCourts() {
+		courtsState = 'loading';
+		const found: Court[] = [];
+		let from: number | null = 1;
+		try {
+			while (from) {
+				const reply = await ctx.read('court_list', { from, count: 500 });
+				if (!reply?.ok) {
+					courtsState = /unknown operation/.test(String(reply?.error ?? '')) ? 'missing' : 'failed';
+					return;
+				}
+				found.push(...(reply.courts ?? []));
+				from = reply.next ?? null;
+			}
+		} catch {
+			courtsState = 'failed';
+			return;
+		}
+		courts = operatingCourts(found);
+		chosenCourts = defaultChosen(courts);
+		courtsState = 'ready';
+	}
+
+	$effect(() => {
+		const chosenNow = chosen;
+		const respondent = hasDefendant ? respondentRef : '';
+		readersReady = false;
+		untrack(() => {
+			void (async () => {
+				const me = meId || principal;
+				const found = chosenNow.length ? await readersOf(me, chosenNow, respondent, read) : [];
+				if (chosen === chosenNow) {
+					respondentUnread = found === null;
+					readers = found ?? [];
+					readersReady = true;
+				}
+			})();
+		});
+	});
 
 	function chartNodes(node: any, out: any[] = []): any[] {
 		if (!node || out.length > 1000) return out;
@@ -188,14 +255,8 @@
 		const res = await read('department_chart');
 		const nodes = chartNodes(res?.chart);
 		departments = [...new Set(nodes.map((n) => String(n.department || '')).filter(Boolean))];
-		let justice = nodes.filter((n) => /justic|court|judic/i.test(String(n.department || '')));
-		// No justice department: the root department's staff oversee disputes.
-		if (justice.length === 0 && nodes.length) justice = [nodes[0]];
-		const staff = justice.flatMap((n) => [
-			n.head,
-			...(n.positions ?? []).flatMap((p: any) => (p.holders ?? []).map((h: any) => h.user)),
-		]);
-		justiceStaff = [...new Set(staff.filter((p) => typeof p === 'string' && p))];
+		const justice = nodes.filter((n) => /justic|court|judic/i.test(String(n.department || '')));
+		// Only the court form's suggested operator: who reads a description comes from the courts (court_list).
 		if (!courtFormOperator) courtFormOperator = justice[0]?.department ?? departments[0] ?? '';
 	}
 
@@ -487,60 +548,78 @@
 	}
 
 	async function createLitigation() {
-		if (!formTitle.trim() || !formDescription.trim() || !hasDefendant) {
-			createError = 'All fields are required';
+		if (!formTitle.trim() || !hasDefendant) {
+			createError = 'The other party and the title are required';
 			return;
 		}
 		createError = '';
 		createNote = '';
 		if (!meLoaded) await loadMe();
 		const me = meId || principal;
-		if (!me || !ctx.crypto?.encryptForRecipients || !ctx.crypto?.grantScope) {
-			createNote = 'Private filing is not available here. Sign in to file a dispute.';
+		const described = !!formDescription.trim();
+		if (!me || (described && (!ctx.crypto?.encryptForRecipients || !ctx.crypto?.grantScope))) {
+			createNote = me ? 'A private description cannot be sent from here: file the dispute without one.' : 'Sign in to file a dispute.';
 			return;
 		}
 		creating = true;
 		createSuccess = false;
 		try {
-			const e = selectedDefendantEntry;
-			const typed = (e?.principal || defendantPrincipal).trim();
-			const respondent =
-				e?.kind === 'department'
-					? `Department:${e.id}`
-					: typed.includes(':')
-						? typed
-						: `User:${typed}`;
-
-			// 1. Encrypt the description locally for the claimant and the justice department.
-			await loadDepartments();
-			const recipients = [...new Set([me, ...justiceStaff])];
-			let sealed: { ciphertext: string; wrappedDeks: Record<string, string> };
-			try {
-				sealed = await ctx.crypto.encryptForRecipients(recipients, {
-					description: formDescription.trim(),
-				});
-			} catch (err) {
-				console.warn('[justice_litigation] encrypt failed', err);
-				createNote =
-					'Private filing is not available right now: the realm’s key service did not respond. Please try again later.';
-				return;
+			const respondent = respondentRef;
+			let sealed: { ciphertext: string; wrappedDeks: Record<string, string> } | null = null;
+			if (described) {
+				// 1. Encrypt the description for the claimant and the people of the chosen courts, read again now, less
+				// the respondent's: never a department picked by its name.
+				if (!privateFiling) {
+					createNote = 'A private description cannot be sent: the realm names no court to share it with. File the dispute without one.';
+					return;
+				}
+				const chosenNow = chosen;
+				const others = chosenNow.length ? await readersOf(me, chosenNow, respondent, read) : [];
+				if (others === null) {
+					// The respondent's people are not known: they could be among the readers, so nothing is sent privately.
+					respondentUnread = true;
+					readers = [];
+					createNote = RESPONDENT_UNREAD;
+					return;
+				}
+				if (!others.length) {
+					createNote = readersSentence(chosenNow, []);
+					return;
+				}
+				if ([...others].sort().join() !== [...readers].sort().join()) {
+					readers = others; // the courts' people changed since the list was shown: the member reads it again
+					createNote = 'Who can read the description changed since it was listed: check the list below, then file again.';
+					return;
+				}
+				try {
+					sealed = await ctx.crypto.encryptForRecipients([me, ...others], {
+						description: formDescription.trim(),
+					});
+				} catch (err) {
+					console.warn('[justice_litigation] encrypt failed', err);
+					createNote =
+						'Private filing is not available right now: the realm’s key service did not respond. Please try again later.';
+					return;
+				}
 			}
 
-			// 2. File the dispute; the description travels only as ciphertext.
+			// 2. File the dispute; a description travels only as ciphertext.
 			const filed = await run('dispute_file', {
 				respondent,
 				title: formTitle.trim(),
-				description_ref: JSON.stringify({ ciphertext: sealed.ciphertext }),
+				...(sealed ? { description_ref: JSON.stringify({ ciphertext: sealed.ciphertext }) } : {}),
 			});
 			createdId = String(filed.dispute || '');
 
 			// 3. Store the readers' wrapped keys at the dispute's scope, which the claimant owns.
-			try {
-				await ctx.crypto.grantScope(disputeScope(me, createdId), sealed.wrappedDeks);
-			} catch (err: any) {
-				throw new Error(
-					`Dispute ${createdId} was filed, but sharing its description failed: ${err?.message || err}`,
-				);
+			if (sealed) {
+				try {
+					await ctx.crypto.grantScope(disputeScope(me, createdId), sealed.wrappedDeks);
+				} catch (err: any) {
+					throw new Error(
+						`Dispute ${createdId} was filed, but sharing its description failed: ${err?.message || err}`,
+					);
+				}
 			}
 			createSuccess = true;
 			formTitle = '';
@@ -757,8 +836,13 @@
 		});
 	});
 
+	let courtsRequested = false;
 	$effect(() => {
 		if (tab === 'create' && !directoryLoaded) untrack(() => void loadDirectory());
+		if (tab === 'create' && !courtsRequested) {
+			courtsRequested = true;
+			untrack(() => void loadCourts());
+		}
 	});
 
 	$effect(() => {
@@ -1562,10 +1646,10 @@
 						Create New Litigation Case
 					</h3>
 					<p class="text-sm text-gray-500 dark:text-gray-400 mb-6">
-						Submit a new litigation request. All fields are required. The description is
-						encrypted in your browser and shared only with you and the justice department —
-						no one else (not even the defendant) can read it. The title stays visible to the
-						justice department and the parties.
+						Submit a new litigation request: the other party and a title. The title is visible to the
+						parties and to whoever the realm lets list disputes. A description is optional: it is
+						encrypted in your browser for you and the people of the courts you choose below, who are
+						listed before you file.
 					</p>
 
 					<div class="space-y-4">
@@ -1674,16 +1758,59 @@
 							<textarea
 								id="jl-desc"
 								bind:value={formDescription}
-								placeholder="Provide detailed description of the dispute…"
+								placeholder={privateFiling ? 'Provide a detailed description of the dispute…' : 'A private description cannot be sent here'}
 								rows="4"
-								disabled={creating}
+								disabled={creating || !privateFiling}
 								class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none disabled:opacity-50 resize-y"
 							></textarea>
 						</div>
 
-						<p class="text-xs text-gray-500 dark:text-gray-400">
-							The justice department picks the court when it accepts your dispute.
-						</p>
+						<div data-testid="jl-readers">
+							{#if courtsState === 'loading'}
+								<p class="text-xs text-gray-500 dark:text-gray-400">Reading the realm's courts…</p>
+							{:else if courtsState === 'missing'}
+								<p class="text-xs text-amber-700 dark:text-amber-300">
+									This realm's version cannot list its courts, so this page cannot say who would read a
+									description: none can be sent privately. You can file the dispute without one.
+								</p>
+							{:else if courtsState === 'failed'}
+								<p class="text-xs text-amber-700 dark:text-amber-300">
+									The realm's courts could not be read, so a description cannot be sent privately now. You can
+									file the dispute without one, or try again later.
+								</p>
+							{:else if courts.length === 0}
+								<p class="text-xs text-amber-700 dark:text-amber-300">
+									The realm has no operating court, so a description cannot be sent privately. You can file the
+									dispute without one.
+								</p>
+							{:else}
+								<fieldset>
+									<legend class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+										Courts whose people may read the description
+									</legend>
+									{#each courts as court (court.id)}
+										<label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+											<input type="checkbox" value={court.id} bind:group={chosenCourts} disabled={creating} />
+											{courtLabel(court)}
+										</label>
+									{/each}
+								</fieldset>
+								{#if formDescription.trim() && respondentUnread}
+									<p class="mt-2 text-xs text-amber-700 dark:text-amber-300" data-testid="jl-respondent-unread">{RESPONDENT_UNREAD}</p>
+								{:else if formDescription.trim()}
+									<p class="mt-2 text-xs text-gray-600 dark:text-gray-400">{readersSentence(chosen, readersReady ? readers : [])}</p>
+									{#if readersReady && readers.length}
+										<ul class="mt-1 text-xs font-mono text-gray-600 dark:text-gray-400 break-all" data-testid="jl-reader-list">
+											{#each readers as reader (reader)}<li>{reader}</li>{/each}
+										</ul>
+									{/if}
+								{/if}
+								<p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+									The court that takes your dispute is named when it is accepted. If it is not one you chose here,
+									its people cannot read the description: you can share it with them as evidence.
+								</p>
+							{/if}
+						</div>
 					</div>
 
 					{#if createNote}
@@ -1724,8 +1851,8 @@
 							onclick={createLitigation}
 							disabled={creating ||
 								!formTitle.trim() ||
-								!formDescription.trim() ||
-								!hasDefendant}
+								!hasDefendant ||
+								(!!formDescription.trim() && (!privateFiling || !readersReady || readers.length === 0))}
 						>
 							{#if creating}
 								<svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">

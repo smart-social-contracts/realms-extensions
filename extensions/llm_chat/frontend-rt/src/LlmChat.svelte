@@ -4,6 +4,7 @@
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import ChatMarkdown from '../../../_shared/frontend-rt/ChatMarkdown.svelte';
 	import { ANSWER_CLASSES } from './answer';
+	import { explainPrefill, pageFields, proposalIdOf } from './request';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -94,28 +95,6 @@
 	let ASSISTANTS_API_URL = `${PRODUCTION_API_HOST}api/personas/assistants`;
 	let CONVERSATIONS_API_URL = `${PRODUCTION_API_HOST}api/conversations`;
 
-	function extractCodexIdFromUri(uri: string | undefined): string | null {
-		if (!uri) return null;
-		const match = uri.match(/^realms:\/\/codex_viewer\/codex\/([^?]+)/);
-		if (!match) return null;
-		try {
-			return decodeURIComponent(match[1]);
-		} catch {
-			return match[1];
-		}
-	}
-
-	function extractProposalIdFromUri(uri: string | undefined): string | null {
-		if (!uri) return null;
-		const match = uri.match(/^realms:\/\/voting\/proposal\/([^?#]+)/);
-		if (!match) return null;
-		try {
-			return decodeURIComponent(match[1]);
-		} catch {
-			return match[1];
-		}
-	}
-
 	function applyPendingPrompt(prompt: { message: string; autoSend: boolean; id: number } | null) {
 		if (!prompt || prompt.id === lastPendingPromptId) return;
 		lastPendingPromptId = prompt.id;
@@ -129,7 +108,7 @@
 	}
 
 	function explainCurrentFocus() {
-		const proposalId = extractProposalIdFromUri(currentFocus?.uri);
+		const proposalId = proposalIdOf(currentFocus?.uri);
 		if (proposalId) {
 			ctx.host?.dispatch?.({
 				type: 'assistant.prompt',
@@ -378,38 +357,27 @@
 		}
 	});
 
+	/** A link's ``?explain=`` fills in a question for the member to read and send; nothing goes without their click. */
 	function handleExplainParam() {
 		try {
-			const params = new URLSearchParams(window.location.search);
-			const explain = params.get('explain');
+			const explain = new URLSearchParams(window.location.search).get('explain');
 			if (!explain) return;
-
-			const [objType, objId] = explain.split(':');
-			if (objType === 'codex' && objId) {
+			const fill = (codex?: { id?: string; version?: string } | null) => {
+				const prefill = explainPrefill(explain, codex);
+				if (!prefill) return;
 				isExplainMode = true;
-			// The realm's codex is named by its id and version, as codex_status shows it; any other by its id.
-			ctx.backend
-				.read('codex_status')
-					.then((status: any) => {
-						if (status?.ok) {
-							const codex = status.codex;
-							const codexName =
-								codex?.id === objId ? [codex.id, codex.version].filter(Boolean).join(' ') : `codex_${objId}`;
-							const codexLink = `/extensions/codex_viewer/${objId}`;
-							pendingExplainCodexId = objId;
-							newMessage = `Please explain this codex: [${codexName}](${codexLink})`;
-							setTimeout(() => sendMessage(), 300);
-						}
-					})
-					.catch((err: any) => {
-						console.error('Failed to fetch codex for explanation:', err);
-						isExplainMode = false;
-					});
-			} else if (objType === 'financial_statements') {
-				isExplainMode = true;
-				const context = params.get('context') || '';
-				newMessage = `Please explain the following financial statements of this realm in plain language. Highlight key insights, any concerns, and the overall financial health:\n\n${context}`;
-				setTimeout(() => sendMessage(), 300);
+				pendingExplainCodexId = prefill.codexId;
+				newMessage = prefill.message;
+				void tick().then(autoResizeTextarea);
+			};
+			if (explain.startsWith('codex:')) {
+				// The realm's codex is named by its id and version, as codex_status shows it; any other by its id.
+				ctx.backend
+					.read('codex_status')
+					.then((status: any) => fill(status?.ok ? status.codex : null))
+					.catch(() => fill(null));
+			} else {
+				fill();
 			}
 		} catch (err) {
 			console.error('Error handling explain param:', err);
@@ -501,31 +469,17 @@
 				...(conversationId ? { conversation_id: conversationId } : {}),
 			};
 
-			if (pendingExplainCodexId) {
-				payload.explain_codex_id = pendingExplainCodexId;
-				pendingExplainCodexId = null;
-			} else {
-				const codexId = extractCodexIdFromUri(currentFocus?.uri);
-				if (codexId) payload.explain_codex_id = codexId;
-			}
-
-			const proposalId = extractProposalIdFromUri(currentFocus?.uri);
-			if (proposalId) {
-				payload.explain_proposal_id = proposalId;
-				payload.page_context = {
-					pathname: typeof window !== 'undefined' ? window.location.pathname : '',
-					extensionId: 'voting',
-					title: currentFocus?.label || 'Proposal',
-					proposalId,
-				};
-			}
-
-			if (currentFocus) {
-				payload.focus = {
-					uri: currentFocus.uri,
-					label: currentFocus.label,
-				};
-			}
+			// The page the member is on goes with the question only while they share it (Settings, "Share page context").
+			Object.assign(
+				payload,
+				pageFields(
+					prefSharePageContext,
+					currentFocus,
+					typeof window !== 'undefined' ? window.location.pathname : '',
+					pendingExplainCodexId,
+				),
+			);
+			pendingExplainCodexId = null;
 
 			const response = await fetch(API_URL, {
 				method: 'POST',

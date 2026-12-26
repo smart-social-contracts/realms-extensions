@@ -3,6 +3,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { get } from 'svelte/store';
 	import FederalVotes from './FederalVotes.svelte';
+	import { pathPart } from './federal';
 	import LegislationChange from './LegislationChange.svelte';
 	import { releaseChangeOf } from './legislationChange';
 	import { installLinesOf, linesName } from './install';
@@ -111,21 +112,21 @@
 		if (typeof window === 'undefined') return null;
 		const params = new URLSearchParams(window.location.search);
 		const queryId = params.get('proposal') ?? params.get('p');
-		if (queryId) return decodeURIComponent(queryId);
+		if (queryId) return queryId; // decoded already
 
 		const base = getExtensionBasePath();
 		const rest = window.location.pathname.slice(base.length).replace(/^\//, '');
 		if (!rest) return null;
 		const proposalsMatch = rest.match(/^proposals\/(.+)$/);
-		if (proposalsMatch) return decodeURIComponent(proposalsMatch[1]);
+		if (proposalsMatch) return pathPart(proposalsMatch[1]);
 		if (rest.startsWith('p=')) {
-			return decodeURIComponent(rest.slice('p='.length));
+			return pathPart(rest.slice('p='.length));
 		}
 		if (rest.startsWith('proposal=')) {
-			return decodeURIComponent(rest.slice('proposal='.length));
+			return pathPart(rest.slice('proposal='.length));
 		}
 		if (rest.startsWith('proposal/')) {
-			return decodeURIComponent(rest.slice('proposal/'.length));
+			return pathPart(rest.slice('proposal/'.length));
 		}
 		return null;
 	}
@@ -258,6 +259,9 @@
 	let submitMsg = $state('');
 
 	let selectedProposal: any = $state(null);
+	/** The proposal whose detail (proposal_get) could not be read, so what it does is unknown: it is not voted from here. */
+	let actionUnread = $state('');
+	let actionReading = $state(false);
 	let detailLoading = $state(!!initialProposalId);
 	let votingInProgress = $state('');
 	let stopConfirm = $state(false);
@@ -993,12 +997,24 @@
 			syncProposalUrl(proposal, { replace: false });
 		}
 		publishProposalFocus(proposal);
-		if (!proposal?.enriched && proposal?.id) {
+		actionUnread = '';
+		if (!proposal?.enriched && proposal?.id) await readAction(proposal);
+	}
+
+	/** Read the detail of ``proposal``, the list's row: what it does, which voting waits for. */
+	async function readAction(proposal: any) {
+		actionReading = true;
+		actionUnread = '';
+		try {
 			const fresh = await fetchProposalDetail(proposal.id, proposal);
 			if (fresh?.enriched) {
 				upsertProposal(fresh);
 				if (selectedProposal?.id === fresh.id) selectedProposal = fresh;
+			} else if (selectedProposal?.id === proposal.id) {
+				actionUnread = proposal.id;
 			}
+		} finally {
+			actionReading = false;
 		}
 	}
 
@@ -1622,8 +1638,24 @@
 					{/if}
 
 					{@render myVoteLine(selectedProposal, isVotingOpen(selectedProposal, nowMs))}
-					{#if isVotingOpen(selectedProposal, nowMs)}
+					{#if isVotingOpen(selectedProposal, nowMs) && selectedProposal.enriched}
 						{@render voteButtons(selectedProposal, false)}
+					{:else if isVotingOpen(selectedProposal, nowMs)}
+						{#if actionUnread === selectedProposal.id}
+							<div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2" data-testid="action-unread">
+								<p>What this proposal does could not be read, so voting is off here until it is.</p>
+								<button
+									type="button"
+									onclick={() => readAction(selectedProposal)}
+									disabled={actionReading}
+									class="mt-1 underline font-medium disabled:opacity-50"
+								>
+									Try again
+								</button>
+							</div>
+						{:else}
+							<p class="text-xs text-gray-500 mt-2" data-testid="action-reading">Reading what this proposal does…</p>
+						{/if}
 					{:else if selectedProposal.status === 'voting'}
 						<p class="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mt-2" data-testid="ended-line">
 							{getVotingClosedReason(selectedProposal, nowMs)}
@@ -1633,7 +1665,15 @@
 			{/if}
 
 			<!-- Action summary -->
-			{#if selectedProposalType}
+			{#if !selectedProposalType && actionUnread === selectedProposal.id}
+				<div class="rounded-lg border border-amber-200 bg-amber-50 p-5" data-testid="action-unknown">
+					<h3 class="text-base font-semibold text-gray-900 mb-1">Proposal action</h3>
+					<p class="text-sm text-amber-800">
+						This proposal's action could not be read. It may move money or install code: it is not shown, and it is not
+						voted on from here, until it can be read.
+					</p>
+				</div>
+			{:else if selectedProposalType}
 				<div class="rounded-lg border border-gray-200 bg-white p-5">
 					<h3 class="text-base font-semibold text-gray-900 mb-3">Proposal action</h3>
 					{#if selectedProposalType === 'poll'}

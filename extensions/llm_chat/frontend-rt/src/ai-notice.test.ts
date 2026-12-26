@@ -30,9 +30,9 @@ test('the chat panel shows the AI line under the input, outside any condition', 
 	assert.match(input, /<\/div>\s*<!--[^>]*-->\s*<p class="ai-notice">\{t\('ai_answers_can_be_wrong'\)\}<\/p>\s*<\/div>/);
 });
 
-// A publish without `realms files build` ships the committed bundle as it is (realms-gos#831): staging's 1.0.22
-// was a September copy. npm test runs before the build, so in CI this reads the committed file.
-test('the committed bundle carries the AI line', () => {
+// The bundle the build makes from these sources (run_tests.sh builds before it tests): no build is committed, since a
+// committed one could be published in place of the sources (staging's 1.0.22 was a September copy, realms-gos#831).
+test('the built bundle carries the AI line', () => {
 	const bundle = read('../dist/index.js');
 	assert.match(bundle, /ai_answers_can_be_wrong/);
 	assert.match(bundle, /ai-notice/);

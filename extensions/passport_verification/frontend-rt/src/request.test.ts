@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { interpret, isRequestLink, qrImageUrl, rejectedReason, submitArgs } from './request.ts';
+import { interpret, isRequestLink, rejectedReason, submitArgs } from './request.ts';
 
 const LINK = 'ipp://request?c=p7rgz-myaaa-aaaac-qhraa-cai&r=7';
 
@@ -32,9 +32,8 @@ test('verified and rejected answers, and a realm that trusts no verifier', () =>
 	assert.equal(interpret(undefined).state, 'error');
 });
 
-test('links, the QR code and the reasons', () => {
+test('links and the reasons', () => {
 	assert.ok(isRequestLink(LINK) && !isRequestLink('https://example.com') && !isRequestLink(null));
-	assert.ok(qrImageUrl(LINK).endsWith(encodeURIComponent(LINK)));
 	assert.match(rejectedReason('Expired'), /expired/);
 	assert.match(rejectedReason('Failed'), /could not prove/);
 });

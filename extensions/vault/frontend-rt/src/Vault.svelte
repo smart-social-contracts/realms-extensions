@@ -2,7 +2,9 @@
 	import { onMount } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
-	import { formatAmount as exactAmount, moneyArg, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
+	import { moneyArg, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
+	import { formatAmount, recipientText, transferOutcome, type Outcome } from './vault';
+	import { askToConfirm, NOT_SHOWN } from '../../../_shared/frontend/confirm';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -38,7 +40,6 @@
 	}
 
 	type Reply = { ok: boolean; error?: string; [key: string]: any };
-	type Outcome = { tone: 'success' | 'info' | 'warning'; text: string };
 
 	const PAGE_COUNT = 500;
 	const LEDGER_MAX = 10_000;
@@ -131,18 +132,6 @@
 	function num(value: unknown): number {
 		const n = Number(value);
 		return Number.isFinite(n) ? n : 0;
-	}
-
-	function formatAmount(raw: Amount, decimals: number): string {
-		const exact = units(raw);
-		// Above 2^53 a Number would round the last digits: those are shown by the exact formatter.
-		if (exact > BigInt(Number.MAX_SAFE_INTEGER) || exact < -BigInt(Number.MAX_SAFE_INTEGER)) {
-			return exactAmount(exact, decimals, Math.min(decimals, 8));
-		}
-		return (Number(exact) / Math.pow(10, decimals)).toLocaleString(undefined, {
-			minimumFractionDigits: 2,
-			maximumFractionDigits: Math.min(decimals, 8),
-		});
 	}
 
 	function formatWithSymbol(raw: Amount, decimals: number, symbol: string): string {
@@ -255,24 +244,10 @@
 		confirmLabel?: string;
 		danger?: boolean;
 	}): Promise<boolean> {
-		if (typeof ctx.openModal !== 'function') return true;
-		try {
-			const { actionId } = await ctx.openModal({
-				title: opts.title,
-				body: opts.body,
-				actions: [
-					{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
-					{
-						id: 'confirm',
-						label: opts.confirmLabel || 'Confirm',
-						tone: opts.danger ? 'danger' : 'primary',
-					},
-				],
-			});
-			return actionId === 'confirm';
-		} catch {
-			return false;
-		}
+		// The host's dialog, or the browser's own: a payment is never sent unconfirmed.
+		const answer = await askToConfirm(ctx, opts);
+		if (answer === 'unavailable') error = NOT_SHOWN;
+		return answer === 'confirmed';
 	}
 
 	function openSendWithToken(symbol: string) {
@@ -495,7 +470,7 @@
 
 		const symbol = selectedTokenInfo.symbol;
 		const humanDisplay = formatWithSymbol(parsedTransferAmount, selectedTokenInfo.decimals, symbol);
-		const recipientDisplay = recipientLabel || recipientTrimmed;
+		const recipientDisplay = recipientText(recipientTrimmed, directoryLabels);
 
 		const ok = await confirmModal({
 			title: 'Confirm send',
@@ -520,25 +495,7 @@
 				showActionFailure(reply.error);
 				return;
 			}
-			const id = String(reply.transfer ?? '');
-			if (reply.proposal) {
-				sendOutcome = {
-					tone: 'info',
-					text: `Submitted for a vote as proposal ${reply.proposal}. The payment is made once it is approved.`,
-				};
-			} else if (reply.status === 'completed') {
-				sendOutcome = { tone: 'success', text: `Sent ${humanDisplay} to ${recipientDisplay}.` };
-			} else if (reply.status === 'pending') {
-				sendOutcome = {
-					tone: 'warning',
-					text: `Transfer ${id} is pending: the ledger call did not go through, so the amount stays reserved.`,
-				};
-			} else {
-				sendOutcome = {
-					tone: 'warning',
-					text: `The ledger did not accept transfer ${id}; the fund was refunded.`,
-				};
-			}
+			sendOutcome = transferOutcome(reply, humanDisplay, recipientDisplay);
 			if (typeof ctx.notify === 'function') {
 				ctx.notify(sendOutcome.tone, sendOutcome.text);
 			}
@@ -1296,7 +1253,7 @@
 								Enter a valid principal ID (e.g. xxxxx-xxxxx-xxxxx-xxxxx-xxx).
 							</p>
 						{:else if recipientLabel}
-							<p class={cn('text-xs text-gray-600 dark:text-gray-400 mt-1')}>{recipientLabel}</p>
+							<p class={cn('text-xs text-gray-600 dark:text-gray-400 mt-1')}>{recipientText(recipientTrimmed, directoryLabels)}</p>
 						{:else}
 							<p class={cn('text-xs text-gray-500 dark:text-gray-400 mt-1')}>
 								Principal ID of the recipient, or pick a member.
@@ -1370,7 +1327,9 @@
 								? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
 								: sendOutcome.tone === 'info'
 									? 'bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-300'
-									: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300',
+									: sendOutcome.tone === 'error'
+										? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
+										: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300',
 						)}
 					>
 						{sendOutcome.text}

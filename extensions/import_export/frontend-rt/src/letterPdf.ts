@@ -258,6 +258,8 @@ let worker: Worker | null = null;
 let jobSeq = 0;
 const pending = new Map<number, { resolve: (b: Uint8Array) => void; reject: (e: Error) => void }>();
 
+/** The PDF of ``letter``, made here from the render's source: for the tests, outside a page. A page makes it in the
+ *  worker only (``renderLetterPdfInWorker``). */
 export async function renderLetterPdf(
 	letter: PrintableLetter,
 	branding: LetterBranding,
@@ -306,35 +308,33 @@ async function ensureWorker(pdfLibUrl: string): Promise<Worker> {
 	return worker;
 }
 
+/** The PDF of ``letter``, made in a worker. A failure is the letter's (``TOO_LONG``) or the worker's, and comes back as
+ *  it is: the page runs no code from text (the release's policy refuses it), so there is nothing to fall back to. */
 export async function renderLetterPdfInWorker(
 	letter: PrintableLetter,
 	branding: LetterBranding,
 	pdfLibUrl: string,
 ): Promise<Uint8Array> {
-	try {
-		const w = await ensureWorker(pdfLibUrl);
-		const id = ++jobSeq;
-		return await new Promise((resolve, reject) => {
-			pending.set(id, { resolve, reject });
-			const logo = branding.logoBytes ? branding.logoBytes.slice() : null;
-			const prepared = prepareLetterForPdf(letter);
-			w.postMessage(
-				{
-					id,
-					letter: prepared,
-					branding: {
-						realmName: branding.realmName,
-						logoBytes: logo,
-						logoMime: branding.logoMime,
-						accent: branding.accent,
-					},
+	const w = await ensureWorker(pdfLibUrl);
+	const id = ++jobSeq;
+	return await new Promise((resolve, reject) => {
+		pending.set(id, { resolve, reject });
+		const logo = branding.logoBytes ? branding.logoBytes.slice() : null;
+		const prepared = prepareLetterForPdf(letter);
+		w.postMessage(
+			{
+				id,
+				letter: prepared,
+				branding: {
+					realmName: branding.realmName,
+					logoBytes: logo,
+					logoMime: branding.logoMime,
+					accent: branding.accent,
 				},
-				logo ? [logo.buffer] : [],
-			);
-		});
-	} catch {
-		return renderLetterPdf(letter, branding, pdfLibUrl);
-	}
+			},
+			logo ? [logo.buffer] : [],
+		);
+	});
 }
 
 export function downloadPdfBytes(filename: string, bytes: Uint8Array): void {

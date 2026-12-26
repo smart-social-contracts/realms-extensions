@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t } from './lib/i18n';
 	import { installOutcome, type Call } from '../../../_shared/frontend/packages.ts';
+	import { visibleText } from '../../../_shared/frontend/visible.ts';
 
 	/**
 	 * Beside an install by address and checksum: whether somebody the realm trusts, by default its marketplace, vouches for
@@ -38,14 +39,15 @@
 	});
 </script>
 
-{#if seal?.sealed}
-	<p class="text-sm text-green-800 bg-green-50 border border-green-100 rounded-lg px-3 py-2 break-words" data-testid="seal">{t('seal_yes', { by: seal.by })}</p>
+<!-- Sealed is the realm's own answer, package_seal's `sealed: true`, and nothing else. -->
+{#if seal?.sealed === true}
+	<p class="text-sm text-green-800 bg-green-50 border border-green-100 rounded-lg px-3 py-2 break-words" data-testid="seal">{t('seal_yes', { by: visibleText(seal.by) })}</p>
 {:else if seal}
 	<p
 		class="text-sm rounded-lg px-3 py-2 border break-words {unsealed === 'seal_no' ? 'text-gray-700 bg-gray-50 border-gray-200' : 'text-red-700 bg-red-50 border-red-100'}"
 		data-testid="seal"
 	>
-		{t(unsealed, { reason: seal.reason })}
+		{t(unsealed, { reason: visibleText(seal.reason) })}
 	</p>
 {/if}
 {#if outcome}

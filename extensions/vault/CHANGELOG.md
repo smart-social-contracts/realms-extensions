@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-26
+
+### Fixed
+- A payment's outcome is named by the status the realm answers. `unconfirmed` says the ledger gave no clear answer,
+  the money may have left and nothing was refunded: the payment is not to be sent again, but settled with
+  `transfer_revert`. A status the page does not know is shown as the realm gives it.
+- The payment confirmation names the recipient by principal first; the member's nickname follows, quoted, without
+  characters that change the direction of text, and is flagged when another member uses it too.
+- Amounts of a token with 0 or 1 decimals are drawn.
+- A payment is sent only once confirmed: through the host's dialog, or the browser's own where the host has none.
+  When no dialog can be shown, the page says so and sends nothing.
+
 ## [0.3.1] - 2026-12-24
 
 ### Changed

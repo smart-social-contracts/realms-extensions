@@ -2,11 +2,11 @@
 	import {
 		APP_URL,
 		interpret,
-		qrImageUrl,
 		rejectedReason,
 		requestGoHome,
 		submitArgs,
 	} from './request';
+	import { qrDataUrl } from './qr';
 
 	let { ctx }: { ctx: any } = $props();
 
@@ -159,7 +159,7 @@
 			</div>
 			<div class="p-6 text-center">
 				<div class="inline-block bg-white p-3 rounded-xl shadow-lg border border-gray-100 mb-4">
-					<img src={qrImageUrl(link)} alt="The passport request's QR code" class="block" width="220" height="220" />
+					<img src={qrDataUrl(link)} alt="The passport request's QR code" class="block" width="220" height="220" />
 				</div>
 				<div class="flex items-center justify-center gap-2 flex-wrap">
 					<code class="text-xs text-gray-500 dark:text-gray-400 break-all">{link}</code>

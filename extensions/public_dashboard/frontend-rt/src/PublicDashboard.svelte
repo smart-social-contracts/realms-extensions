@@ -9,6 +9,7 @@
 	} from '../../../_shared/frontend/branding';
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { fallbackAvatar } from './avatar';
+	import { coverCss, coverUrl } from './cover';
 	import { zonePopup } from './popup';
 	import { activeLabel, memberCount, membersLabel, realmStatus, registrationLabel } from './status';
 
@@ -43,7 +44,8 @@
 
 	// A CSS background that fails to load leaves a blank screen and says nothing: try it as an image first.
 	async function checkCover(wanted: string) {
-		const cover = await firstLoadableImage([wanted]);
+		// Only an https address, a path of the realm's own site or a raster data URL is drawn (cover.ts).
+		const cover = coverUrl(wanted) ? await firstLoadableImage([wanted]) : '';
 		if (brandingBackground !== wanted) return;
 		heroCover = cover;
 		coverChecked = true;
@@ -400,7 +402,7 @@
 			{#if heroCover}
 			<div
 				class="hero-screen"
-				style="background-image: url('{heroCover}');"
+				style:background-image={coverCss(heroCover)}
 			>
 				<div
 					class="hero-gradient"

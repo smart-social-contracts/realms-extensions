@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { federalVote, pathPart, voteNumber } from './federal';
 
 	let {
 		ctx,
@@ -31,9 +32,9 @@
 	let submitting = $state(false);
 	let formMsg = $state('');
 
-	// The local leg of federal vote FV-n is a realm-wide proposal titled "FV-n: <title>".
-	const LEG_TITLE = /^(FV-\d+):\s*(.*)$/;
+	// federal_vote_list pages: at most this many of LIST_COUNT votes each.
 	const LIST_PAGES = 20;
+	const LIST_COUNT = 100;
 
 	async function read(name: string, args: Record<string, unknown> = {}): Promise<any> {
 		try {
@@ -53,24 +54,8 @@
 		}
 	}
 
-	function voteStatus(legStatus: string, voteId: string): string {
-		if (decided[voteId]) return decided[voteId];
-		if (legStatus === 'voting') return 'open';
-		if (legStatus === 'withdrawn') return 'cancelled';
-		return legStatus || 'open';
-	}
-
-	function legToVote(row: any): any | null {
-		const match = String(row?.title ?? '').match(LEG_TITLE);
-		if (!match) return null;
-		const legStatus = String(row.status ?? '');
-		return {
-			vote_id: match[1],
-			title: match[2] || match[1],
-			deadline: row.deadline,
-			status: voteStatus(legStatus, match[1]),
-			local_leg: { proposal_id: String(row.id ?? ''), status: legStatus },
-		};
+	function voteStatus(status: string, voteId: string): string {
+		return decided[voteId] || status || 'open';
 	}
 
 	function statusColor(s: string): string {
@@ -111,22 +96,17 @@
 		return date.toLocaleString();
 	}
 
-	function voteNumber(vote: any): number {
-		const match = String(vote?.vote_id ?? '').match(/^FV-(\d+)$/);
-		return match ? parseInt(match[1], 10) : 0;
-	}
-
 	function parseFederalIdFromUrl(): string | null {
 		if (typeof window === 'undefined') return null;
 		const params = new URLSearchParams(window.location.search);
 		const queryId = params.get('federal');
-		if (queryId) return decodeURIComponent(queryId);
+		if (queryId) return queryId;
 		const match = window.location.pathname.match(/\/federal\/([^/?#]+)/);
-		if (match) return decodeURIComponent(match[1]);
+		if (match) return pathPart(match[1]);
 		return null;
 	}
 
-	/** Federal votes, found through their local legs among the realm's proposals. */
+	/** The federal votes this realm holds, each with the ballot the realm names for it (federal_vote_list `proposal`). */
 	async function loadVotes() {
 		listLoading = true;
 		error = '';
@@ -135,18 +115,20 @@
 			let from: number | null = 1;
 			let reachable = false;
 			for (let i = 0; i < LIST_PAGES && from != null; i++) {
-				const res = await read('proposal_list', { from, count: 500 });
+				const res = await read('federal_vote_list', { from, count: LIST_COUNT });
 				if (!res) break;
 				reachable = true;
-				for (const row of Array.isArray(res.proposals) ? res.proposals : []) {
-					const vote = legToVote(row);
-					if (vote && !found.has(vote.vote_id)) found.set(vote.vote_id, vote);
+				for (const row of Array.isArray(res.votes) ? res.votes : []) {
+					const vote = federalVote(row);
+					if (vote && !found.has(vote.vote_id)) {
+						found.set(vote.vote_id, { ...vote, status: voteStatus(vote.status, vote.vote_id) });
+					}
 				}
 				const next = Number(res.next);
 				from = res.next != null && Number.isFinite(next) ? next : null;
 			}
 			listUnavailable = !reachable;
-			votes = [...found.values()].sort((a, b) => voteNumber(b) - voteNumber(a));
+			votes = [...found.values()].sort((a, b) => voteNumber(b.vote_id) - voteNumber(a.vote_id));
 		} finally {
 			listLoading = false;
 		}
@@ -167,12 +149,14 @@
 				error = `Realm-wide vote ${voteId} was not found on this realm.`;
 				return;
 			}
-			const leg = await read('proposal_get', { proposal: vote.local_leg.proposal_id, count: 1 });
+			// A vote this realm holds no ballot for yet is shown as it stands, open, with nothing to vote on here.
+			const ballot = vote.local_leg.proposal_id;
+			const leg = ballot ? await read('proposal_get', { proposal: ballot, count: 1 }) : null;
 			const tally = leg?.tally ?? {};
 			const legStatus = String(leg?.proposal?.status ?? vote.local_leg.status);
 			voteDetail = {
 				...vote,
-				status: voteStatus(legStatus, voteId),
+				status: voteStatus(vote.status, voteId),
 				local_leg: {
 					...vote.local_leg,
 					status: legStatus,
@@ -412,7 +396,9 @@
 					<div class="flex flex-wrap gap-4 text-sm text-gray-500">
 						<span>ID: <code class="text-xs bg-gray-100 px-1.5 py-0.5 rounded">{voteDetail.vote_id}</code></span>
 						<span>Deadline: {formatDateTime(voteDetail.deadline)}</span>
-						<span>Local ballot: <code class="text-xs bg-gray-100 px-1.5 py-0.5 rounded">{voteDetail.local_leg.proposal_id}</code></span>
+						{#if voteDetail.local_leg.proposal_id}
+							<span>Local ballot: <code class="text-xs bg-gray-100 px-1.5 py-0.5 rounded">{voteDetail.local_leg.proposal_id}</code></span>
+						{/if}
 					</div>
 				</div>
 
@@ -442,6 +428,12 @@
 					</div>
 				{/if}
 
+				{#if !voteDetail.local_leg.proposal_id}
+					<p class="text-sm text-gray-600" data-testid="no-ballot">
+						This realm has no ballot for this vote yet: there is nothing to vote on here until the realm opens one.
+					</p>
+				{/if}
+
 				{#if voteDetail.local_leg?.proposal_id && onopenleg}
 					<button
 						type="button"
@@ -452,9 +444,24 @@
 					</button>
 				{/if}
 
-				<p class="text-xs text-gray-400">
-					The vote's action, rule and other quarters' results are kept by the capital and are not shown here.
-				</p>
+				{#if voteDetail.action}
+					<div class="rounded-lg border border-gray-200 bg-white p-4" data-testid="vote-action">
+						<h3 class="text-sm font-semibold text-gray-900 mb-2">If it passes</h3>
+						<p class="text-sm text-gray-700">
+							It runs <code class="text-xs bg-gray-100 px-1.5 py-0.5 rounded">{voteDetail.action.op}</code> in every
+							quarter, as the realm itself.
+						</p>
+						{#if Object.keys(voteDetail.action.args).length}
+							<pre class="mt-2 text-xs bg-gray-50 rounded p-2 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(
+									voteDetail.action.args,
+									null,
+									2,
+								)}</pre>
+						{/if}
+					</div>
+				{:else}
+					<p class="text-xs text-gray-400">What this vote runs if it passes is not shown to you.</p>
+				{/if}
 
 				{#if (voteDetail.status || '').toLowerCase() === 'open'}
 					<div class="flex flex-wrap gap-3 pt-2">
@@ -612,11 +619,9 @@
 									<span>ID: <code class="bg-gray-100 px-1 rounded">{vote.vote_id}</code></span>
 									<span>Deadline: {formatDateTime(vote.deadline)}</span>
 								</div>
-								{#if vote.local_leg?.proposal_id}
-									<div class="mt-2 text-xs text-gray-600">
-										Local vote: {statusLabel(vote.local_leg.status)} · {vote.local_leg.proposal_id}
-									</div>
-								{/if}
+								<div class="mt-2 text-xs text-gray-600" data-testid="ballot-line">
+									{vote.local_leg?.proposal_id ? `Local ballot: ${vote.local_leg.proposal_id}` : 'No ballot here yet'}
+								</div>
 							</div>
 							<div class="flex flex-col gap-2 shrink-0">
 								<button
