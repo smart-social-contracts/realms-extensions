@@ -12,6 +12,13 @@ describe('explainPrefill', () => {
 		assert.equal(explainPrefill('codex:other', { id: 'agora' })?.message, 'Please explain this codex: [codex_other](/extensions/codex_viewer/other)');
 	});
 
+	it('takes the id of `codex:<id>` only when it is a codex id', () => {
+		assert.equal(explainPrefill('codex:agora-2.0_x', null)?.codexId, 'agora-2.0_x');
+		for (const bad of ['codex:', 'codex:a b', 'codex:a](https://x.example)', 'codex:a:b', 'codex:' + 'a'.repeat(65), 'codex:é']) {
+			assert.equal(explainPrefill(bad, null), null, bad);
+		}
+	});
+
 	it("puts none of the link's own text in the question", () => {
 		const prefill = explainPrefill('financial_statements');
 		assert.match(prefill?.message ?? '', /financial statements/);

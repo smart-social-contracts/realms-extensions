@@ -21,10 +21,14 @@ export function proposalIdOf(uri: string | undefined): string | null {
 	return uri ? part(uri.match(/^realms:\/\/voting\/proposal\/([^?#]+)/)) : null;
 }
 
+/** A codex id as a link may name one: letters, digits, `_`, `-` and `.`, at most 64 of them. */
+export const CODEX_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+
 /**
  * The question a link's `?explain=` fills in, for the member to read and send: none is sent without their click,
- * and no text of the link's own goes into it. `codex:<id>` asks about that codex (`codex` is the realm's own, as
- * codex_status shows it); `financial_statements` about the realm's statements, which the assistant reads itself.
+ * and no text of the link's own goes into it but a codex id. `codex:<id>` asks about that codex (`codex` is the
+ * realm's own, as codex_status shows it), and fills in nothing when `<id>` is no codex id; `financial_statements`
+ * asks about the realm's statements, which the assistant reads itself.
  */
 export function explainPrefill(
 	explain: string | null,
@@ -32,9 +36,10 @@ export function explainPrefill(
 ): { message: string; codexId: string | null } | null {
 	if (!explain) return null;
 	const [kind, id] = explain.split(':');
-	if (kind === 'codex' && id) {
+	if (kind === 'codex') {
+		if (!id || !CODEX_ID.test(id) || explain !== `codex:${id}`) return null;
 		const name = codex?.id === id ? [codex.id, codex.version].filter(Boolean).join(' ') : `codex_${id}`;
-		return { message: `Please explain this codex: [${name}](/extensions/codex_viewer/${encodeURIComponent(id)})`, codexId: id };
+		return { message: `Please explain this codex: [${name}](/extensions/codex_viewer/${id})`, codexId: id };
 	}
 	if (kind === 'financial_statements') {
 		return {

@@ -23,6 +23,22 @@ def test_every_extension_of_this_repository_calls_only_what_it_declares():
     assert do.check(EXTENSIONS) == []
 
 
+def test_no_extension_of_this_repository_tracks_a_build():
+    assert do.tracked_builds(EXTENSIONS) == []
+
+
+def test_a_tracked_file_in_a_dist_folder_is_named():
+    tracked = ["vault/frontend-rt/dist/index.js", "vault/frontend-rt/src/Vault.svelte", "voting/frontend/dist/a.css",
+               "llm_chat/README.md", "dist_tools/manifest.json"]
+    assert do.tracked_builds("unused", tracked) == ["vault/frontend-rt/dist/index.js", "voting/frontend/dist/a.css"]
+
+
+def test_a_tracked_build_fails_the_check(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(do, "tracked_builds", lambda root: ["vault/frontend-rt/dist/index.js"])
+    assert do.main(["declared_operations.py", str(tmp_path)]) == 1
+    assert "vault/frontend-rt/dist/index.js: a build is tracked" in capsys.readouterr().out
+
+
 def test_an_operation_called_by_name_must_be_declared(tmp_path):
     root = extension(tmp_path, "board", ["proposal_list"],
                      "await ctx.read('proposal_list');\nawait ctx.backend.run('transfer_create', {});")
