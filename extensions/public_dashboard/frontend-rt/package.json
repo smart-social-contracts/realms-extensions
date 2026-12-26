@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node ../../dev-server/bin/dev.js",
     "build": "vite build && cp node_modules/leaflet/dist/leaflet.js node_modules/leaflet/dist/leaflet.css node_modules/maplibre-gl/dist/maplibre-gl.js node_modules/maplibre-gl/dist/maplibre-gl.css node_modules/@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl.js node_modules/h3-js/dist/h3-js.umd.js dist/",
-    "test": "node --experimental-strip-types --test src/status.test.ts src/avatar.test.ts && vitest run"
+    "test": "node --experimental-strip-types --test src/status.test.ts src/avatar.test.ts src/cover.test.ts && vitest run"
   },
   "dependencies": {
     "@maplibre/maplibre-gl-leaflet": "0.1.4",
