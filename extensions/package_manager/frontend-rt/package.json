@@ -5,7 +5,8 @@
   "description": "Runtime-loadable ESM bundle for the package_manager extension UI (Issue #168 Layer 2)",
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --experimental-strip-types --test src/install.test.ts ../../_shared/frontend/registry-listing.test.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { description as extensionDescription } from '../../manifest.json';
 	import { listAllPages } from '../../../_shared/frontend/registry-listing';
+	import { declaredOperations, installDialog, manifestPath, rowDifferences, type Shown } from './install';
 	import {
 		isNarrowViewport,
 		subscribeNarrowViewport,
@@ -37,6 +38,7 @@
 		codex_id: string;
 		versions: string[];
 		latest: string;
+		namespace_prefix?: string;
 	}
 
 	interface CatalogEntry {
@@ -45,6 +47,8 @@
 		versions: string[];
 		latest: string;
 		manifest: Record<string, any> | null;
+		/** The registry's namespace prefix of the package's versions: "ext", or "codex" for a codex kept the old way. */
+		prefix: string;
 	}
 
 	const PROTECTED_IDS = new Set([
@@ -312,6 +316,7 @@
 				versions: e.versions ?? [],
 				latest: e.latest,
 				manifest: e.manifest as any,
+				prefix: 'ext',
 			})),
 			...codices.map((c): CatalogEntry => ({
 				kind: 'codex',
@@ -319,6 +324,7 @@
 				versions: c.versions ?? [],
 				latest: c.latest,
 				manifest: null,
+				prefix: c.namespace_prefix === 'codex' ? 'codex' : 'ext',
 			})),
 		];
 		registryEntries = dedupeCatalog(out).sort((a, b) =>
@@ -427,14 +433,70 @@
 		const ver = selectedVersionFor(candidate);
 		if (!ver) return;
 		if (item.version && compareVersions(ver, item.version) <= 0) return;
-		const ok = confirm(
-			`Update ${displayName(item.manifest, item.id)} from v${item.version || '?'} to v${ver}?`,
-		);
-		if (!ok) return;
-		await installFromRegistry(candidate, ver);
+		await installFromRegistry(candidate, ver, item.version || '?');
 	}
 
-	async function installFromRegistry(entry: CatalogEntry, ver: string) {
+	/** The manifest the registry serves for ``ver`` of ``entry`` now, or null when it cannot be read as JSON. */
+	async function registryManifest(entry: CatalogEntry, ver: string): Promise<unknown> {
+		if (!FILE_REGISTRY_ID) return null;
+		try {
+			const resp = await fetch(fileRegistryBaseUrlFor(FILE_REGISTRY_ID) + manifestPath(entry.prefix, entry.id, ver), {
+				headers: { Accept: 'application/json' },
+			});
+			return resp.ok ? await resp.json() : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * Ask before installing ``ver`` of ``entry`` (updating to it from ``from``): what the registry's copy of that version
+	 * names and declares. Returns what the dialog showed when the member chose to install, null otherwise. A manifest
+	 * that cannot be read, or names another package or version, is said so and offers no install.
+	 */
+	async function confirmInstall(entry: CatalogEntry, ver: string, from: string): Promise<Shown | null> {
+		setBusy(entry.kind, entry.id, `Reading ${entry.id} v${ver}…`);
+		let manifest: unknown;
+		try {
+			manifest = await registryManifest(entry, ver);
+		} finally {
+			clearBusy(entry.kind, entry.id);
+		}
+		const dialog = installDialog(entry.kind, entry.id, ver, manifest, from);
+		if (typeof ctx.openModal !== 'function') {
+			if (!dialog.canInstall) {
+				pushToast('error', dialog.body);
+				return null;
+			}
+			return confirm(`${dialog.title}\n\n${dialog.body}`) ? dialog.shown : null;
+		}
+		try {
+			const { actionId } = await ctx.openModal({
+				title: dialog.title,
+				body: dialog.body,
+				actions: dialog.canInstall
+					? [
+							{ id: 'cancel', label: 'Cancel', tone: 'secondary' },
+							{ id: 'install', label: from ? 'Update' : 'Install', tone: entry.kind === 'codex' ? 'danger' : 'primary' },
+						]
+					: [{ id: 'cancel', label: 'Close', tone: 'secondary' }],
+			});
+			return dialog.canInstall && actionId === 'install' ? dialog.shown : null;
+		} catch {
+			return null;
+		}
+	}
+
+	/** The realm's own row of the package ``shown`` names, as the confirmation compares it: id, version, operations. */
+	async function installedRow(shown: Shown): Promise<{ id: string; version: string; operations: string[] } | null> {
+		const rows = shown.kind === 'extension' ? await listInstalledExtensions() : await listInstalledCodex();
+		const row = rows.find((r) => r.id === shown.id);
+		return row ? { id: row.id, version: row.version, operations: declaredOperations(row.manifest) } : null;
+	}
+
+	async function installFromRegistry(entry: CatalogEntry, ver: string, from = '') {
+		const shown = await confirmInstall(entry, ver, from);
+		if (!shown) return;
 		setBusy(entry.kind, entry.id, `Installing ${entry.id}…`);
 		try {
 			const reply =
@@ -446,7 +508,16 @@
 				pushToast('info', `Proposal ${reply.proposal} filed: ${displayName(entry.manifest, entry.id)} installs once it is accepted`);
 				return;
 			}
-			pushToast('success', `Installed ${displayName(entry.manifest, entry.id)} (v${ver})`);
+			// What the realm installed, as its own row says, against what the confirmation showed.
+			const differences = rowDifferences(shown, await installedRow(shown).catch(() => null));
+			if (differences.length) {
+				pushToast(
+					'error',
+					`The realm installed ${entry.id}, but not as the confirmation showed it: ${differences.join(' ')}`,
+				);
+			} else {
+				pushToast('success', `Installed ${displayName(entry.manifest, entry.id)} (v${ver})`);
+			}
 			notifySidebarRefresh();
 			await Promise.all([loadInstalled(), loadRegistryCatalog()]);
 		} catch (e: any) {
@@ -1071,7 +1142,7 @@
 											</button>
 										{:else if isOutdated}
 											<button
-												onclick={() => installFromRegistry(entry, selectedVersionFor(entry))}
+												onclick={() => installFromRegistry(entry, selectedVersionFor(entry), installedItem?.version || '?')}
 												class={cn('text-xs font-medium px-3 py-1 rounded-lg bg-amber-600 text-white hover:bg-amber-700')}
 											>
 												Update
@@ -1172,7 +1243,7 @@
 													</button>
 												{:else if isOutdated}
 													<button
-														onclick={() => installFromRegistry(entry, selectedVersionFor(entry))}
+														onclick={() => installFromRegistry(entry, selectedVersionFor(entry), installedItem?.version || '?')}
 														class={cn('text-xs font-medium px-3 py-1 rounded-lg bg-amber-600 text-white hover:bg-amber-700')}
 													>
 														Update
