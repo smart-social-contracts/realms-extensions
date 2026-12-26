@@ -15,6 +15,7 @@
 		type Kind,
 		type PackageInfo,
 	} from '../../../_shared/frontend/packages.ts';
+	import { visibleText } from '../../../_shared/frontend/visible.ts';
 
 	/**
 	 * Installs what is at an https address, by its checksum: an extension, a single-file codex or a layered one, the same way.
@@ -92,7 +93,10 @@
 				info = text.ok ? packageInfo(text.text) : null;
 				if (info) {
 					kind = info.kind;
-					notes.push({ tone: 'good', text: `${info.kind === 'codex' ? 'Codex' : 'Extension'} ${info.name}, version ${info.version}: ${files.length} files.` });
+					notes.push({
+						tone: 'good',
+						text: `${info.kind === 'codex' ? 'Codex' : 'Extension'} ${visibleText(info.name)}, version ${visibleText(info.version)}: ${files.length} files.`,
+					});
 				} else {
 					notes.push({ tone: 'bad', text: 'A package whose manifest does not say what it is, or cannot be read here.' });
 				}
@@ -111,8 +115,8 @@
 				const why = !refused ? '' : isPackage ? ', and this realm requires one' : ', and this realm requires one, except for a layered codex’s change list';
 				notes.push(
 					seal.sealed
-						? { tone: 'good', text: `Sealed: ${seal.by} vouches for this checksum.` }
-						: { tone: refused ? 'bad' : 'plain', text: `No seal${why}: ${seal.reason}.` },
+						? { tone: 'good', text: `Sealed: ${visibleText(seal.by)} vouches for this checksum.` }
+						: { tone: refused ? 'bad' : 'plain', text: `No seal${why}: ${visibleText(seal.reason)}.` },
 				);
 			}
 		}
@@ -125,7 +129,7 @@
 		// The name and version read here: the realm installs no other package, and voters read them in the proposal.
 		const named = info ? { [kind]: info.name, version: info.version } : {};
 		const by = mayChoose && department ? { department } : {};
-		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...named, ...by }, info ? `${info.name} ${info.version}` : '');
+		onInstall(kind, { url: address, checksum: `sha256:${hexOf(checksum)}`, ...named, ...by }, info ? visibleText(`${info.name} ${info.version}`) : '');
 	}
 
 	const field = 'w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100';

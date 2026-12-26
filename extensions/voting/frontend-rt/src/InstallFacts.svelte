@@ -1,10 +1,12 @@
 <script lang="ts">
 	import type { Call } from '../../../_shared/frontend/packages.ts';
+	import { visibleText } from '../../../_shared/frontend/visible.ts';
 	import { t } from './lib/i18n';
 
 	/**
 	 * What an install by address and checksum approves, as the proposal's action states it: shown whether or not this page
-	 * can read what is at the address, which is the proposer's. So the address is plain text, never a link.
+	 * can read what is at the address, which is the proposer's. So the address is plain text, never a link, and what the
+	 * proposer wrote shows each character a voter could not see as \u{...} (visible.ts).
 	 */
 	let {
 		change,
@@ -43,7 +45,7 @@
 {#snippet fact(label: string, value: string, wide = false)}
 	<div class={wide ? 'sm:col-span-2' : ''}>
 		<dt class="text-xs text-gray-500">{label}</dt>
-		<dd class="font-mono text-xs break-all text-gray-900">{value}</dd>
+		<dd class="font-mono text-xs break-all text-gray-900">{visibleText(value)}</dd>
 	</div>
 {/snippet}
 
@@ -56,6 +58,6 @@
 </dl>
 {#if open && replaced}
 	<p class="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 break-words" data-testid="install-replaces">
-		{t('install_replaces', { name: replaced.id, version: replaced.version })}
+		{t('install_replaces', { name: visibleText(replaced.id), version: visibleText(replaced.version) })}
 	</p>
 {/if}

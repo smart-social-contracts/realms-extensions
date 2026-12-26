@@ -4,6 +4,8 @@
 // package the realm then fetches and installs, which the page does not see. It says so, and calls nothing verified
 // or approved. After a direct install, the realm's own row is compared with what the confirmation showed.
 
+import { visibleText } from '../../../_shared/frontend/visible.ts';
+
 export type Kind = 'extension' | 'codex';
 
 /** How long a name or a text from a manifest may be in the confirmation. */
@@ -11,22 +13,12 @@ export const TEXT_MAX = 120;
 /** At most this many declared operations are listed one by one. */
 export const OPERATIONS_SHOWN = 40;
 
-// Characters that show as nothing, or turn the text around them.
-const HIDDEN = new Set([0x061c, 0x00ad, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d,
-	0x202e, 0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff]);
-
 /**
- * `value` as text the confirmation can show: each control or unseen character written as \u{...}, on one line, cut
- * to `max` characters. Anything that is not a string or a number shows as nothing.
+ * `value` as text the confirmation can show: each control or unseen character written as \u{...} (visible.ts), on one
+ * line, cut to `max` characters. Anything that is not a string or a number shows as nothing.
  */
 export function visible(value: unknown, max = TEXT_MAX): string {
-	if (typeof value !== 'string' && typeof value !== 'number') return '';
-	let out = '';
-	for (const ch of String(value)) {
-		const code = ch.codePointAt(0)!;
-		const unseen = code < 0x20 || (code >= 0x7f && code <= 0x9f) || HIDDEN.has(code) || (code >= 0xd800 && code <= 0xdfff);
-		out += unseen ? `\\u{${code.toString(16).toUpperCase().padStart(4, '0')}}` : ch;
-	}
+	const out = visibleText(value);
 	return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }
 

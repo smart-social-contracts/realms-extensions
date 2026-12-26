@@ -197,6 +197,16 @@ test('any address installs the same way: a codex is read, its checksum filled in
 	expect(installed()).toEqual([['codex_install', { ...town.args, codex: 'town', version: '2.0.0' }]]);
 });
 
+test('what an address names, and who seals it, show each character the member could not see', async () => {
+	const odd = packaged('https://pkg.example/odd/1', { id: 'he\u202Ello', version: '1\u200B' });
+	await open({ files: odd.files, seal: { sealed: true, by: 'market\u2066-id', reason: '', required: true } });
+	await openAddress();
+	type('install-url', odd.args.url);
+	await press(/^Check$/);
+	await notes(/Extension he\\u\{202E\}llo, version 1\\u\{200B\}: 1 files\..*Sealed: market\\u\{2066\}-id vouches/);
+	expect(target.querySelector('[data-testid="address-notes"]')?.textContent).not.toMatch(/[\u202E\u200B\u2066]/);
+});
+
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
 	await open({ files: hello.files, permissions: ['proposal.create'] });
 	await openAddress();
