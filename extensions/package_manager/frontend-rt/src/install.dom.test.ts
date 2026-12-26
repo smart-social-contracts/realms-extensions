@@ -358,6 +358,8 @@ test('the page asks how an install goes while it is open, and no more once it is
 	try {
 		await open({ files: hello.files, job: { status: 'running', step: 'publish_package' } });
 		await press(/^Install$/);
+		// The install starts once its confirmation is answered: the clock moves from then on.
+		await vi.waitFor(() => expect(jobReads.filter(Boolean)).toHaveLength(1));
 		await vi.advanceTimersByTimeAsync(7000);
 		const asked = jobReads.filter(Boolean).length;
 		expect(asked).toBeGreaterThan(1);
