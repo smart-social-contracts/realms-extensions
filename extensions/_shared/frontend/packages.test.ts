@@ -92,6 +92,16 @@ test('a manifest says what the package is, by its id or name as the realm reads 
 	for (const text of ['{"version": "1.0"}', '{"id": "hello"}', '{"id": "hello", "version": 1}', 'null', 'x']) assert.equal(packageInfo(text), null, text);
 });
 
+test("a codex is named by its id only, as the realm names it; an extension by its id or else its name", () => {
+	for (const id of ['""', 'null', '[]']) {
+		assert.equal(packageInfo(`{"id": ${id}, "name": "town", "version": "1.0", "kind": "codex"}`), null, id);
+	}
+	assert.equal(packageInfo('{"name": "town", "version": "1.0", "kind": "codex"}'), null);
+	assert.deepEqual(packageInfo('{"id": "town", "name": "other", "version": "1.0", "kind": "codex"}'), { kind: 'codex', name: 'town', version: '1.0' });
+	assert.equal(packageInfo('{"id": {}, "name": "hello", "version": "2.0"}')?.name, 'hello');
+	assert.equal(packageInfo('{"id": 5, "name": "hello", "version": "2.0"}'), null); // the realm takes 5, which names nothing
+});
+
 test('a checksum may leave out its sha256:', () => {
 	assert.ok(isChecksum(HEX) && isChecksum(args.checksum) && !isChecksum('sha256:abc'));
 });

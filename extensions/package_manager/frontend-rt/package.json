@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "test": "node --experimental-strip-types --test src/install.test.ts ../../_shared/frontend/registry-listing.test.ts ../../_shared/frontend/confirm.test.ts ../../_shared/frontend/visible.test.ts && vitest run"
+    "test": "node --experimental-strip-types --test src/install.test.ts ../../_shared/frontend/registry-listing.test.ts ../../_shared/frontend/confirm.test.ts ../../_shared/frontend/visible.test.ts ../../_shared/frontend/packages.test.ts && vitest run"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",

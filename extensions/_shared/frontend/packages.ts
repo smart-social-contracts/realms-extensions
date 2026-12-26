@@ -167,17 +167,22 @@ export interface PackageInfo {
 	version: string;
 }
 
+/** Whether Python takes `value` for true, as the realm reads `id or name`: an empty list or object is false there. */
+const pythonTrue = (value: unknown): boolean =>
+	Array.isArray(value) ? value.length > 0 : value && typeof value === 'object' ? Object.keys(value).length > 0 : !!value;
+
 /**
- * What the manifest in `text` says the package is, or null when it names none the realm installs. Its name is the realm's,
- * `id or name` (api/installs.py, manifest_of): an empty id is no id.
+ * What the manifest in `text` says the package is, or null when it names none the realm installs. Its name is the realm's
+ * (api/installs.py, manifest_of): an extension's `id or name`, where an empty id is no id; a codex's `id`, and only that.
  */
 export function packageInfo(text: string): PackageInfo | null {
 	try {
 		const manifest = JSON.parse(text);
 		const given = (value: unknown): value is string => isText(value) && value !== '';
-		const name = given(manifest.id) ? manifest.id : manifest.name;
+		const codex = manifest.kind === 'codex';
+		const name = codex ? manifest.id : pythonTrue(manifest.id) ? manifest.id : manifest.name;
 		if (!given(name) || !given(manifest.version)) return null;
-		return { kind: manifest.kind === 'codex' ? 'codex' : 'extension', name, version: manifest.version };
+		return { kind: codex ? 'codex' : 'extension', name, version: manifest.version };
 	} catch {
 		return null;
 	}
