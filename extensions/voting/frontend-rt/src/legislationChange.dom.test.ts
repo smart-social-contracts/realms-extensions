@@ -6,6 +6,7 @@ import { mount, unmount } from 'svelte';
 import { writable } from 'svelte/store';
 import { afterEach, expect, test, vi } from 'vitest';
 import en from '../../frontend/i18n/locales/extensions/voting/en.json';
+import { operations } from '../../manifest.json';
 import Voting from './Voting.svelte';
 
 const hexOf = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -66,6 +67,14 @@ interface World {
 	sources?: unknown[];
 	/** What ``proposal_get`` says of how the proposal's release stands against the one the realm runs. */
 	releaseChange?: Record<string, unknown> | null;
+	/** What ``package_seal`` answers; none: a realm of an earlier release. */
+	seal?: Record<string, unknown>;
+	/** The extensions the realm runs, by id, with their version. */
+	installed?: Record<string, string>;
+	/** What ``install_job`` answers of an install the vote started. */
+	job?: Record<string, unknown>;
+	/** The realm is of release 0.8.2: it installs no package by an address and knows neither the seal nor the job. */
+	earlier?: boolean;
 	/** What shows the change has been read: the report, a failure or a release (none: nothing is shown for the proposal). */
 	ready?: string | null;
 }
@@ -79,7 +88,11 @@ async function open({
 	unreadable = false,
 	sources = [],
 	releaseChange = null,
-	ready = '[data-testid="report"], [data-testid="change-failure"], [data-testid="release-install"]',
+	seal,
+	installed = {},
+	job = { status: 'done', step: 'switch', installed: 'hello@1.0.0', error: '' },
+	earlier = false,
+	ready = '[data-testid="report"], [data-testid="change-failure"], [data-testid="release-install"], [data-testid="package-install"]',
 }: World) {
 	fetched = [];
 	reads = [];
@@ -97,15 +110,32 @@ async function open({
 			const { tally, ...row } = proposal;
 			return { ok: true, proposal: row, tally, eligible: 3, votes: [], next: null, ...(releaseChange ? { release_change: releaseChange } : {}) };
 		},
-		department_list: () => ({ ok: true, departments: [{ id: 'Realm', is_root: true }] }),
+		department_list: () => ({ ok: true, departments: [{ id: 'Realm', is_root: true }, { id: 'IT', is_root: false }] }),
 		realm_info: () => ({ ok: true, realm: { timezone: 'Europe/Madrid' } }),
 		codex_status: () =>
 			unreadable ? { ok: false } : { ok: true, codex: running ? { id: RUNNING, chapters: running } : null, sync_sources: sources },
+		// A page at a time, as the realm answers: the extension looked for can be on the second.
+		extension_list: ({ from }) => {
+			const rows = [{ id: 'welcome', version: '9.9.9' }, ...Object.entries(installed).map(([id, version]) => ({ id, version }))];
+			return { ok: true, extensions: rows.slice(from - 1, from), next: from < rows.length ? from + 1 : null };
+		},
+		install_job: ({ job: id }) =>
+			earlier
+				? { ok: false, error: "unknown operation 'install_job'" }
+				: id
+					? { ok: true, job: { id, ...job } }
+					: { ok: false, error: "unknown InstallJob ''" },
 		legislation_chapter: ({ chapter }) => ({ ok: true, text: chapter === `sha256:${hexOf(OLD_TAX)}` ? OLD_TAX : '' }),
 	};
+	/** The realm's website passes on only the operations that the extension's manifest declares. */
+	const answer = async (op: string, args: any, reply: unknown) => {
+		if (!operations.includes(op)) return { ok: false, error: `voting does not declare the operation ${op} in its manifest` };
+		reads.push([op, args]);
+		return reply ?? { ok: false };
+	};
 	const ctx = {
-		read: async (op: string, args: any) => (reads.push([op, args]), replies[op]?.(args) ?? { ok: false }),
-		run: async () => ({ ok: false }),
+		read: (op: string, args: any) => answer(op, args, replies[op]?.(args)),
+		run: (op: string, args: any) => answer(op, args, op === 'package_seal' && seal ? { ok: true, ...seal } : null),
 		principal: writable('carla'),
 		locale: writable(locale),
 	};
@@ -116,6 +146,7 @@ async function open({
 }
 
 function closePage() {
+	if (!target.isConnected) return; // the test closed it
 	unmount(page);
 	target.remove();
 }
@@ -343,4 +374,182 @@ test('leaves an install of a codex package as it was', async () => {
 	expect(text('legislation-change')).toBeNull();
 	expect(target.textContent).toContain('agora');
 	expect(target.textContent).toContain('1.2.0');
+});
+
+// ---- a package: an extension, or a single-file codex, by the same address and checksum
+
+const PACKAGE_URL = 'https://registry.example.org/ext/hello/1.0.0/realms-package.json';
+const ENTRY = 'def greet(name):\n    return name\n';
+
+/** The files of a package whose manifest is `manifest`, and the action that installs it, with the arguments `more`. */
+function packaged(op: string, manifest: Record<string, unknown>, more: Record<string, unknown> = {}) {
+	const bytes: Record<string, string> = { 'manifest.json': JSON.stringify(manifest), 'backend/entry.py': ENTRY, 'frontend/dist/index.js': 'x' };
+	const listed = JSON.stringify({
+		kind: 'realms-gos/package',
+		format: 1,
+		files: Object.entries(bytes).map(([path, body]) => ({ path, sha256: hexOf(body), size: body.length })),
+	});
+	const files = Object.fromEntries(Object.entries(bytes).map(([path, body]) => [PACKAGE_URL.replace('realms-package.json', path), body]));
+	return { files: { ...files, [PACKAGE_URL]: listed }, action: { op, args: { url: PACKAGE_URL, checksum: `sha256:${hexOf(listed)}`, ...more } } };
+}
+
+const SEALED = { sealed: true, by: 'market-id', reason: '', required: true };
+
+test('shows what an extension package brings, its code and its seal, before the vote', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: proposal(action), files, seal: SEALED });
+	expect(text('package-what')).toBe('Installs the extension hello, version 1.0.0.');
+	expect(text('package-files')).toMatch(/^manifest\.json \d+ bytes Show backend\/entry\.py \d+ bytes Show$/);
+	expect(text('seal')).toBe('The checksum has a seal: market-id, whom this realm trusts, vouches for it.');
+	expect(reads).toContainEqual(['package_seal', action.args]);
+	(target.querySelectorAll('[data-testid="package-files"] button')[1] as HTMLElement).click();
+	await settle();
+	expect(target.querySelector('[data-testid="package-text"]')?.textContent).toBe(ENTRY);
+	expect(text('report')).toBeNull();
+});
+
+test('shows a single-file codex the same way, and that a realm that requires the seal would refuse it', async () => {
+	const { files, action } = packaged('codex_install', { id: 'town', version: '2.0.0', kind: 'codex' });
+	await open({ proposal: proposal(action), files, seal: { sealed: false, by: '', reason: 'nobody vouches', required: true } });
+	expect(text('package-what')).toBe('Installs the codex town, version 2.0.0.');
+	expect(text('seal')).toBe('The checksum has no seal, and this realm requires one: the install would be refused. nobody vouches');
+});
+
+test('says what it approves though the page cannot read the address: the address, the checksum, the name, who decides, what it replaces', async () => {
+	const { action } = packaged('extension_install', { id: 'hello', version: '1.0.0' }, { extension: 'hello', version: '1.0.0', department: 'IT' });
+	await open({ proposal: { ...proposal(action), department: 'IT' }, files: {}, installed: { hello: '0.9.0' } });
+	expect(text('change-failure')).toMatch(/^The package cannot be shown: The address could not be read from this browser/);
+	expect(text('install-facts')).toBe(`Address ${PACKAGE_URL} Checksum ${action.args.checksum} Name hello Version 1.0.0 Who decides IT`);
+	expect(text('install-replaces')).toBe('Replaces hello 0.9.0, which the realm runs now.');
+	expect(target.querySelector('[data-testid="legislation-change"] a')).toBeNull(); // the address is the proposer's: no link
+});
+
+test('says what an install replaces by the name in its package when the action gives none, and only while it can still run', async () => {
+	const { files, action } = packaged('extension_install', { id: '', name: 'voting', version: '2.1.0' });
+	const installed = { hello: '0.9.0', voting: '1.14.2' };
+	await open({ proposal: { ...proposal(action), department: 'Realm' }, files, installed });
+	expect(text('package-what')).toBe('Installs the extension voting, version 2.1.0.');
+	expect(text('install-facts')).toBe(`Address ${PACKAGE_URL} Checksum ${action.args.checksum} Who decides The whole realm`);
+	expect(text('install-replaces')).toBe('Replaces voting 1.14.2, which the realm runs now.');
+	closePage();
+	await open({ proposal: proposal(action, 'executed'), files, installed });
+	expect(text('install-facts')).not.toBeNull();
+	expect(text('install-replaces')).toBeNull(); // the version the realm runs now is the one it installed
+	closePage();
+	await open({ proposal: proposal(action), files, installed: { hello: '0.9.0' } });
+	expect(text('install-replaces')).toBeNull(); // nothing of that name is installed
+});
+
+test('names the package as the realm reads the action: a name under the other kind is not what it installs', async () => {
+	const { action } = packaged('extension_install', {}, { codex: 'hello', extension: 'voting', version: '2.1.0' });
+	await open({ proposal: proposal(action), files: {}, installed: { voting: '1.14.2' } });
+	expect(text('install-facts')).toMatch(/ Name voting Version 2\.1\.0 /);
+	expect(text('install-replaces')).toMatch(/^Replaces voting 1\.14\.2,/);
+	closePage();
+	await open({ proposal: proposal({ op: 'extension_install', args: { codex: 'hello', extension: 'voting', version: '2.1.0' } }), files: {}, ready: null });
+	expect(target.textContent).toMatch(/Package\s*voting/);
+});
+
+test('says what the realm would install a package as, whatever its manifest says it is', async () => {
+	const { files, action } = packaged('codex_install', { id: 'town', version: '2.0.0' });
+	await open({ proposal: proposal(action), files });
+	expect(text('package-what')).toBe('Installs the codex town, version 2.0.0.');
+});
+
+test('shows no package whose manifest names nothing the realm installs', async () => {
+	const { files, action } = packaged('codex_install', { version: '1.0.0', kind: 'codex' });
+	await open({ proposal: proposal(action), files, seal: { sealed: false, by: '', reason: 'nobody vouches', required: true } });
+	expect(text('change-failure')).toBe('The package cannot be shown: This is not a package the realm installs.');
+	expect(text('seal')).toMatch(/this realm requires one: the install would be refused/); // it is a package all the same
+});
+
+test('does not say a codex needs no seal when it has not read whether it is a package', async () => {
+	const { action } = packaged('codex_install', { id: 'town', version: '2.0.0', kind: 'codex' });
+	const seal = { sealed: false, by: '', reason: 'nobody vouches', required: true };
+	await open({ proposal: proposal(action), files: {}, seal });
+	expect(text('seal')).toBe(
+		"The checksum has no seal. This realm requires one, except for a layered codex's change list, and this page has not read which this is. nobody vouches",
+	);
+	closePage();
+	await open({ proposal: proposal(action), files: {}, seal: { ...seal, required: false } });
+	expect(text('seal')).toBe('The checksum has no seal, and this install does not need one: nobody vouches');
+});
+
+test('says a realm of an earlier release does not install what is at the address, and still shows a change list there', async () => {
+	const UNSUPPORTED =
+		'The package cannot be shown: This realm must be updated before it can install a package from an address. Until then, it does not install what is at this address.';
+	const extension = packaged('extension_install', { id: 'hello', version: '1.0.0' }, { extension: 'voting', version: '6.6.6' });
+	await open({ proposal: proposal(extension.action), files: extension.files, earlier: true });
+	expect(text('change-failure')).toBe(UNSUPPORTED); // it installs voting 6.6.6 of its file registry, whatever is there
+	expect(text('package-what')).toBeNull();
+	expect(text('install-facts')).toMatch(/ Name voting Version 6\.6\.6 /);
+	closePage();
+	const codex = packaged('codex_install', { id: 'town', version: '2.0.0', kind: 'codex' });
+	await open({ proposal: proposal(codex.action), files: codex.files, earlier: true });
+	expect(text('change-failure')).toBe(UNSUPPORTED);
+	closePage();
+	const list = JSON.stringify(changeList());
+	await open({ proposal: proposal(codeAction(list)), files: { [CHANGE_LIST_URL]: list, [REPORT_URL]: REPORT }, earlier: true });
+	expect(text('change-failure')).toBeNull();
+	expect(text('change-summary')).toBe('IBI 2027: large-family bonus');
+});
+
+test('shows no code that is not the one the package pins', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: proposal(action), files: { ...files, [PACKAGE_URL.replace('realms-package.json', 'backend/entry.py')]: 'other' } });
+	(target.querySelectorAll('[data-testid="package-files"] button')[1] as HTMLElement).click();
+	await settle();
+	expect(text('package-text')).toBeNull();
+	expect(text('package-files')).toMatch(/The file at the address is not the one the proposal pins/);
+	expect(text('seal')).toBeNull(); // a realm of an earlier release has no package_seal
+});
+
+test('says a layered codex needs no seal, and that a change list is no extension', async () => {
+	const list = JSON.stringify(changeList());
+	const seal = { sealed: false, by: '', reason: 'nobody vouches', required: true };
+	await open({ proposal: proposal(codeAction(list)), files: { [CHANGE_LIST_URL]: list, [REPORT_URL]: REPORT }, seal });
+	expect(text('seal')).toBe('The checksum has no seal, and this install does not need one: nobody vouches');
+	closePage();
+	await open({ proposal: proposal({ ...codeAction(list), op: 'extension_install' }), files: { [CHANGE_LIST_URL]: list } });
+	expect(text('change-failure')).toBe('The package cannot be shown: This is not a package the realm installs.');
+});
+
+test('says how the install went once the vote started it', async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	await open({ proposal: { ...proposal(action, 'executed'), result: { ok: true, job: 'J-4' } } as any, files });
+	expect(text('install-outcome')).toBe('Installed: hello@1.0.0');
+	expect(reads).toContainEqual(['install_job', { job: 'J-4' }]);
+});
+
+const jobsAsked = () => reads.filter(([op, args]) => op === 'install_job' && args.job === 'J-4').length;
+
+test('asks for the job while the page is open, and no more once it is closed', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	try {
+		const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+		const executed = { ...proposal(action, 'executed'), result: { ok: true, job: 'J-4' } } as any;
+		await open({ proposal: executed, files, job: { status: 'running', step: 'publish_package' } });
+		await vi.advanceTimersByTimeAsync(7000);
+		const asked = jobsAsked();
+		expect(asked).toBeGreaterThan(2);
+		closePage();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(jobsAsked()).toBe(asked);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test('asks a realm of an earlier release for the job once: it knows no install_job', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	try {
+		const list = JSON.stringify(changeList());
+		const executed = { ...proposal(codeAction(list), 'executed'), result: { ok: true, job: 'J-4' } } as any;
+		await open({ proposal: executed, files: { [CHANGE_LIST_URL]: list, [REPORT_URL]: REPORT }, earlier: true });
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(jobsAsked()).toBe(1);
+		expect(text('install-outcome')).toBeNull();
+	} finally {
+		vi.useRealTimers();
+	}
 });

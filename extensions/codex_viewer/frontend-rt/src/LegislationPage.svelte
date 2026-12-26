@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { UTC, isKnownZone } from '../../../_shared/frontend/realm-time';
 	import { applied } from '../../../_shared/frontend/governed';
+	import { requestInstall } from '../../../_shared/frontend/packages.ts';
 	import CodexSummary from './CodexSummary.svelte';
 	import Failures from './Failures.svelte';
 	import FlattenedViews from './FlattenedViews.svelte';
@@ -65,15 +66,17 @@
 		await reload();
 	}
 
-	async function propose(release: Release, runs = '') {
-		const { title, description } = installProposal(t, release, runs);
-		const reply = await run('proposal_create', {
-			title,
-			description,
-			action: { op: 'codex_install', args: { source: release.source, version: release.version } },
-		});
+	/** Installs the release, or proposes it: the realm says which it did for whoever holds `codex.install`. */
+	async function install(release: Release, runs = '') {
+		const args = { source: release.source, version: release.version };
+		const reply = await requestInstall({ read, run }, 'codex', args, installProposal(t, release, runs));
 		if (!reply.ok) {
 			notify(reply.error || t('propose_failed'), 'error');
+			return;
+		}
+		if (!reply.proposal) {
+			notify(t('install_started', { job: String(reply.job) }));
+			await reload();
 			return;
 		}
 		proposed = { ...proposed, [`${release.source}@${release.version}`]: String(reply.proposal) };
@@ -132,10 +135,11 @@
 			check={status.check}
 			{zones}
 			canPropose={can(permissions, 'proposal.create')}
+			canInstall={can(permissions, 'codex.install')}
 			canConfigure={can(permissions, 'realm.configure')}
 			{busy}
 			{proposed}
-			onPropose={propose}
+			onInstall={install}
 			onCheckNow={checkNow}
 			onSaveInterval={saveInterval}
 			onOpenProposal={openProposal}

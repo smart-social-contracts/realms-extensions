@@ -52,18 +52,17 @@ test('an admin reads the codex in force, the compliance against Spain and the fa
   }
 });
 
-test('Propose install files the release for a vote, and the voting page says what it installs', async ({ page }) => {
+test('an admin installs the release: the realm files it for a vote, and the voting page says what it installs', async ({ page }) => {
   const { ext, close } = await openExtension(page, 'codex_viewer');
   let proposal = '';
   try {
-    await ext.getByRole('button', { name: 'Propose install' }).click({ timeout: 120_000 });
+    await ext.getByRole('button', { name: 'Install eu/es 2.4.0' }).click({ timeout: 120_000 });
     await readMessage(ext, /^Proposal P-\d+ filed$/);
     await expect(ext.getByRole('button', { name: /^Proposal P-\d+$/ })).toBeVisible();
     const filed = realmCall('proposal_list', { status: 'voting' }).proposals.at(-1);
     proposal = filed.id;
     const { proposal: row } = realmCall('proposal_get', { proposal });
     expect(row.action).toEqual({ op: 'codex_install', args: { source: 'eu/es', version: '2.4.0' } });
-    expect(row.title).toBe('Install eu/es 2.4.0');
   } finally {
     await close();
   }

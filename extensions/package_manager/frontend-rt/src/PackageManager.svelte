@@ -6,7 +6,26 @@
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
 
+	import {
+		MAX_LIST,
+		PACKAGE_LIST,
+		fetchText,
+		installOutcome,
+		installsByAddress,
+		isHttps,
+		readPackageList,
+		requestInstall,
+		type Call,
+	} from '../../../_shared/frontend/packages.ts';
+	import InstallByAddress from './InstallByAddress.svelte';
+
 	let { ctx }: { ctx: any } = $props();
+
+	const read: Call = (name, args = {}) => ctx.backend.read(name, args).catch(() => null);
+	const run: Call = (name, args = {}) => ctx.backend.run(name, args);
+
+	const leaving = new AbortController(); // aborted once the page is gone: nobody waits for its installs then
+	$effect(() => () => leaving.abort());
 
 	let narrow = $state(isNarrowViewport());
 	$effect(() => subscribeNarrowViewport((value) => { narrow = value; }));
@@ -434,25 +453,58 @@
 		await installFromRegistry(candidate, ver);
 	}
 
+	/**
+	 * How the realm is told which package of its file registry to install: by the address and checksum of its list, as any
+	 * other package, or by name and version when the realm cannot fetch it so (a local registry has no https, a realm of an
+	 * earlier release takes no address) or the package was published before packages had a list.
+	 */
+	async function namedInRegistry(entry: CatalogEntry, ver: string): Promise<Record<string, unknown>> {
+		const named = { [entry.kind]: entry.id, version: ver };
+		const url = `${fileRegistryBaseUrlFor(FILE_REGISTRY_ID)}/ext/${entry.id}/${ver}/${PACKAGE_LIST}`;
+		if (!isHttps(url) || !(await installsByAddress(read))) return named;
+		const found = await fetchText(url, MAX_LIST);
+		return found.ok && readPackageList(found.text, url) ? { url, checksum: `sha256:${found.sha256}`, ...named } : named;
+	}
+
 	async function installFromRegistry(entry: CatalogEntry, ver: string) {
-		setBusy(entry.kind, entry.id, `Installing ${entry.id}…`);
+		await install(entry.kind, entry.id, `${displayName(entry.manifest, entry.id)} (v${ver})`, () => namedInRegistry(entry, ver));
+	}
+
+	let addressOpen = $state(false);
+	const ADDRESS = 'address';
+
+	async function installFromAddress(kind: Kind, args: Record<string, unknown>, name: string) {
+		if (await install(kind, ADDRESS, name || String(args.url), async () => args)) addressOpen = false;
+	}
+
+	/** Installs `label`, or proposes it when it takes a vote; whether the realm took it. `row` is the row that shows the work. */
+	async function install(kind: Kind, row: string, label: string, named: () => Promise<Record<string, unknown>>): Promise<boolean> {
+		setBusy(kind, row, `Installing ${label}…`);
 		try {
-			const reply =
-				entry.kind === 'extension'
-					? await ctx.backend.run('extension_install', { extension: entry.id, version: ver })
-					: await ctx.backend.run('codex_install', { codex: entry.id, version: ver });
+			const args = await named();
+			const reply = await requestInstall({ read, run }, kind, args, {
+				title: `Install the ${kind} ${label}`,
+				description: args.url ? `From ${args.url}, checksum ${args.checksum}.` : `From the realm's file registry.`,
+			});
 			if (!reply.ok) throw new Error(reply.error);
 			if (reply.proposal) {
-				pushToast('info', `Proposal ${reply.proposal} filed: ${displayName(entry.manifest, entry.id)} installs once it is accepted`);
-				return;
+				pushToast('info', `Proposal ${reply.proposal} filed: ${label} installs once it is accepted`);
+				return true;
 			}
-			pushToast('success', `Installed ${displayName(entry.manifest, entry.id)} (v${ver})`);
+			// By an address, the realm installs step by step after its reply.
+			const job = reply.job ? await installOutcome(read, reply.job, leaving.signal) : null;
+			if (leaving.signal.aborted) return true;
+			if (job?.status === 'failed') throw new Error(job.error);
+			if (reply.job && job?.status !== 'done') pushToast('info', `${label} is still installing (${reply.job})`);
+			else pushToast('success', `Installed ${label}`);
 			notifySidebarRefresh();
 			await Promise.all([loadInstalled(), loadRegistryCatalog()]);
+			return true;
 		} catch (e: any) {
 			pushToast('error', e?.message ?? String(e));
+			return false;
 		} finally {
-			clearBusy(entry.kind, entry.id);
+			clearBusy(kind, row);
 		}
 	}
 
@@ -605,21 +657,24 @@
 					To choose which people may open an installed extension, go to Users → Extension Access.
 				</p>
 			</div>
-			<button
-				type="button"
-				onclick={refreshAll}
-				disabled={installedLoading || registryLoading}
-				class="chrome-btn self-start"
-				title={installedLoading || registryLoading ? 'Loading' : 'Refresh'}
-				aria-label={installedLoading || registryLoading ? 'Loading' : 'Refresh'}
-			>
-				{#if installedLoading || registryLoading}
-					<div class="w-3.5 h-3.5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
-				{:else}
-					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-				{/if}
-				<span class="chrome-label">{installedLoading || registryLoading ? 'Loading…' : 'Refresh'}</span>
-			</button>
+			<div class={cn('flex flex-wrap gap-2')}>
+				<button
+					type="button"
+					onclick={refreshAll}
+					disabled={installedLoading || registryLoading}
+					class="chrome-btn"
+					title={installedLoading || registryLoading ? 'Loading' : 'Refresh'}
+					aria-label={installedLoading || registryLoading ? 'Loading' : 'Refresh'}
+				>
+					{#if installedLoading || registryLoading}
+						<div class="w-3.5 h-3.5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin"></div>
+					{:else}
+						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+					{/if}
+					<span class="chrome-label">{installedLoading || registryLoading ? 'Loading…' : 'Refresh'}</span>
+				</button>
+				<button type="button" class="chrome-btn" onclick={() => (addressOpen = true)}>Install from an address</button>
+			</div>
 		</div>
 
 		{#if narrow}
@@ -1286,6 +1341,16 @@
 		{/if}
 	{/if}
 </div>
+
+{#if addressOpen}
+	<InstallByAddress
+		{read}
+		{run}
+		busy={!!busy[rowKey('extension', ADDRESS)] || !!busy[rowKey('codex', ADDRESS)]}
+		onInstall={installFromAddress}
+		onClose={() => (addressOpen = false)}
+	/>
+{/if}
 
 {#if mpSelected}
 	{@const isFree = Number(mpSelected.price_e8s) === 0}

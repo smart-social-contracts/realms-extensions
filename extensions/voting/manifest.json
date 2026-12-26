@@ -1,6 +1,6 @@
 {
   "name": "voting",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Submit proposals that change how your realm works, read what each one would do, and vote yes, no, or abstain while voting is open.",
   "author": "Smart Social Contracts",
   "permissions": [],
@@ -34,7 +34,10 @@
     "treasury_view",
     "realm_info",
     "codex_status",
+    "extension_list",
     "legislation_chapter",
+    "package_seal",
+    "install_job",
     "federal_vote_propose",
     "federal_vote_finalize",
     "federal_vote_cancel"

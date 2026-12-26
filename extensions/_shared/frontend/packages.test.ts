@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { codeFiles, fetchText, installOutcome, installsByAddress, isChecksum, packageInfo, readPackageList, requestInstall } from './packages.ts';
+
+const HEX = 'a'.repeat(64);
+const listed = (files: unknown[], over = {}) => JSON.stringify({ kind: 'realms-gos/package', format: 1, files, ...over });
+const file = (path: unknown, over = {}) => ({ path, sha256: HEX, size: 2, ...over });
+const MANIFEST = file('manifest.json');
+const URL = 'https://a.test/org/hello/realms-package.json';
+
+/** A realm whose caller holds `permissions`, and answers what is run with `reply`. */
+function realm(permissions: string[], reply: Record<string, unknown> = { ok: true, job: 'J-1' }) {
+	const ran: [string, any][] = [];
+	const read = async (name: string): Promise<any> => (name === 'me' ? { ok: true, permissions } : { ok: false, error: `asked ${name}` });
+	return { ran, read, run: async (name: string, args: any) => (ran.push([name, args]), reply) };
+}
+const args = { url: URL, checksum: `sha256:${HEX}` };
+const proposal = { title: 'Install hello', description: '' };
+
+test('whoever holds the permission calls the operation, and the realm says whether it installed or filed a proposal', async () => {
+	for (const kind of ['extension', 'codex'] as const) {
+		for (const held of ['all', `${kind}.install`]) {
+			for (const reply of [{ ok: true, job: 'J-1' }, { ok: true, proposal: 'P-5' }]) {
+				const r = realm([held], reply);
+				assert.equal(await requestInstall(r, kind, { ...args, department: 'it' }, proposal), reply);
+				assert.deepEqual(r.ran, [[`${kind}_install`, { ...args, department: 'it' }]]);
+			}
+		}
+	}
+});
+
+test('anyone else proposes the same install, to the department chosen or to the whole realm', async () => {
+	const other = realm(['proposal.create', 'codex.install']);
+	await requestInstall(other, 'extension', { ...args, department: 'it' }, proposal);
+	await requestInstall(other, 'extension', args, proposal);
+	assert.deepEqual(other.ran, [
+		['proposal_create', { ...proposal, department: 'it', action: { op: 'extension_install', args: { ...args, department: 'it' } } }],
+		['proposal_create', { ...proposal, action: { op: 'extension_install', args } }],
+	]);
+});
+
+test('a realm of an earlier release does not install by an address: it knows no install_job', async () => {
+	const answers = (reply: unknown) => installsByAddress(async (name) => (name === 'install_job' ? reply : assert.fail(name)));
+	assert.equal(await answers({ ok: false, error: "unknown operation 'install_job'", kind: 'fail' }), false);
+	assert.equal(await answers({ ok: false, error: "unknown InstallJob ''", kind: 'not_found' }), true);
+	assert.equal(await answers({ ok: false, error: 'sign in first', kind: 'sign_in' }), true);
+	assert.equal(await answers(null), null);
+});
+
+test("a package's list gives each file its address beside it", () => {
+	const files = readPackageList(listed([MANIFEST, file('backend/entry.py'), file('frontend/dist/index.js')]), URL + '?raw=1')!;
+	assert.deepEqual(files[1], { path: 'backend/entry.py', url: 'https://a.test/org/hello/backend/entry.py', sha256: HEX, size: 2 });
+	assert.deepEqual(codeFiles(files).map((f) => f.path), ['manifest.json', 'backend/entry.py']);
+	assert.equal(readPackageList(listed([MANIFEST], { kind: 'realms-gos/legislation-change' }), URL), null);
+	assert.equal(readPackageList(listed([MANIFEST]).replace('{', '{"kind": 1, '), URL), null);
+	assert.equal(readPackageList('nothing', URL), null);
+});
+
+test('a list the realm refuses is no package: voters are not shown one that could only fail', () => {
+	const many = (count: number) => [MANIFEST, ...Array.from({ length: count - 1 }, (_, i) => file(`frontend/${i}.js`))];
+	assert.equal(readPackageList(listed(many(300)), URL)?.length, 300);
+	assert.equal(readPackageList(listed(many(301)), URL), null, 'over 300 files');
+	assert.equal(readPackageList(listed([file('backend/entry.py')]), URL), null, 'no manifest.json');
+	assert.equal(readPackageList(listed([MANIFEST, MANIFEST]), URL), null, 'a file twice');
+	assert.ok(readPackageList(listed([MANIFEST, file('a/.b-c_d+e@2.js')]), URL));
+	for (const path of ['../x', 'a/../x', './x', '/x', 'a//b', 'a/', '', 'a?b', 'a b', '%2e%2e/x', 'a.js\n', 5, null]) {
+		assert.equal(readPackageList(listed([MANIFEST, file(path)]), URL), null, `path ${path}`);
+	}
+	for (const sha256 of [HEX.toUpperCase(), HEX.slice(1), `sha256:${HEX}`, `${HEX}\n`, null]) {
+		assert.equal(readPackageList(listed([file('manifest.json', { sha256 })]), URL), null, `sha256 ${sha256}`);
+	}
+	for (const size of [-1, 2.5, '2', true, null]) {
+		assert.equal(readPackageList(listed([file('manifest.json', { size })]), URL), null, `size ${size}`);
+	}
+	assert.equal(readPackageList(listed([MANIFEST]).replace('"size":2', '"size":2.0'), URL), null, 'a size with a point');
+	for (const entry of [null, 'manifest.json']) assert.equal(readPackageList(listed([MANIFEST, entry]), URL), null);
+});
+
+test('a file that starts with a byte order mark is no list, as for the realm', async () => {
+	const found = await fetchText(URL, 1000, async () => new Response('\ufeff' + listed([MANIFEST])));
+	assert.ok(found.ok);
+	assert.equal(readPackageList(found.text, URL), null);
+});
+
+test('a manifest says what the package is, by its id or name as the realm reads it', () => {
+	assert.deepEqual(packageInfo('{"id": "town", "version": "1.0", "kind": "codex"}'), { kind: 'codex', name: 'town', version: '1.0' });
+	assert.deepEqual(packageInfo('{"name": "hello", "version": "2.0"}'), { kind: 'extension', name: 'hello', version: '2.0' });
+	for (const id of ['""', 'null', '[]']) {
+		assert.deepEqual(packageInfo(`{"id": ${id}, "name": "voting", "version": "2.1.0"}`), { kind: 'extension', name: 'voting', version: '2.1.0' });
+	}
+	for (const text of ['{"version": "1.0"}', '{"id": "hello"}', '{"id": "hello", "version": 1}', 'null', 'x']) assert.equal(packageInfo(text), null, text);
+});
+
+test('a checksum may leave out its sha256:', () => {
+	assert.ok(isChecksum(HEX) && isChecksum(args.checksum) && !isChecksum('sha256:abc'));
+});
+
+test('an install is over when its job is, or when it waits for its time', async () => {
+	const { signal } = new AbortController();
+	const steps = [null, { status: 'running', step: 'fetch_package' }, { status: 'running', step: 'wait' }];
+	assert.deepEqual(await installOutcome(async () => ({ job: steps.shift() }), 'J-1', signal, 0), { status: 'running', step: 'wait' });
+	assert.equal(await installOutcome(async () => ({ job: { status: 'running', step: 'build' } }), 'J-1', signal, 0, 2), null);
+});
+
+test('the job is not asked again once the realm does not tell, or once the page is gone', async () => {
+	let asked = 0;
+	const refusing = async () => (asked++, { ok: false, error: "unknown operation 'install_job'" });
+	assert.equal(await installOutcome(refusing, 'J-1', new AbortController().signal, 0), null);
+	assert.equal(asked, 1);
+	asked = 0;
+	const leaving = new AbortController();
+	const running = async () => (++asked === 3 && leaving.abort(), { ok: true, job: { status: 'running', step: 'build' } });
+	assert.equal(await installOutcome(running, 'J-1', leaving.signal, 0), null);
+	assert.equal(asked, 3);
+});

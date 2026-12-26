@@ -4,6 +4,10 @@
  * tests run on node.
  */
 
+import { fetchPinned, isHttps, isText, rejectRepeatedKeys, sha256Hex, type Fetched } from '../../../_shared/frontend/packages.ts';
+
+export { fetchPinned, sha256Hex, type Fetched };
+
 export interface ChapterEntry {
 	/** `<source id>/<domain>`, or `<source id>/calendar`. */
 	chapter: string;
@@ -34,37 +38,6 @@ export const MAX_CHAPTER = 256 * 1024;
 export const MAX_REPORT = 1024 * 1024;
 
 const HEX_64 = /^[0-9a-f]{64}$/;
-
-const isText = (value: unknown): value is string => typeof value === 'string';
-const isHttps = (value: unknown): value is string => isText(value) && value.startsWith('https://');
-
-/**
- * Refuses a JSON object that repeats a key, as the realm does (core/change_list.py): `JSON.parse` keeps the last
- * value and a tool that kept the first would show voters something other than what the realm reads. `text` is JSON.
- */
-function rejectRepeatedKeys(text: string): void {
-	const open: (Set<string> | null)[] = []; // the keys an open object has so far; null for an open array
-	let expectKey = false;
-	for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]:,]/g)) {
-		if (token === '{' || token === '[') {
-			open.push(token === '{' ? new Set() : null);
-			expectKey = token === '{';
-		} else if (token === '}' || token === ']') {
-			open.pop();
-			expectKey = false;
-		} else if (token === ',') {
-			expectKey = open[open.length - 1] instanceof Set;
-		} else if (token === ':') {
-			expectKey = false;
-		} else if (expectKey) {
-			const keys = open[open.length - 1] as Set<string>;
-			const name = JSON.parse(token);
-			if (keys.has(name)) throw new Error(`repeats the key ${name}`);
-			keys.add(name);
-			expectKey = false;
-		}
-	}
-}
 
 /**
  * The change list in `text`. It shows what the realm will read, so it asks no more than the realm does of what it
@@ -166,67 +139,6 @@ export function isStepBack(
 	return (sources ?? []).some((source) =>
 		(source.installable ?? []).some((item) => item.step_back === true && item.source === release.source && item.version === release.version),
 	);
-}
-
-export type Fetched =
-	| { ok: true; text: string }
-	| { ok: false; reason: 'not_https' | 'unreachable' | 'too_large' | 'wrong_bytes' | 'not_text' };
-
-/** The bytes of `response`, or null once they pass `limit`: nothing the proposer points at is read without a bound. */
-async function readCapped(response: Response, limit: number): Promise<Uint8Array | null> {
-	const reader = response.body?.getReader();
-	if (!reader) {
-		const all = new Uint8Array(await response.arrayBuffer());
-		return all.length <= limit ? all : null;
-	}
-	const parts: Uint8Array[] = [];
-	let length = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		length += value.length;
-		if (length > limit) {
-			await reader.cancel();
-			return null;
-		}
-		parts.push(value);
-	}
-	const bytes = new Uint8Array(length);
-	let at = 0;
-	for (const part of parts) {
-		bytes.set(part, at);
-		at += part.length;
-	}
-	return bytes;
-}
-
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-	return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * The text at `url` if it is at most `limit` bytes of UTF-8 whose SHA-256 is `sha256` (64 hex digits): a copy of what
- * the proposal pins, whoever serves it. The address is the proposer's, but the realm's pages (the host's content
- * security policy) decide which hosts a voter's browser contacts: any other is `unreachable` here.
- */
-export async function fetchPinned(url: string, sha256: string, limit: number, fetcher: typeof fetch = fetch): Promise<Fetched> {
-	if (!isHttps(url)) return { ok: false, reason: 'not_https' };
-	let bytes: Uint8Array | null;
-	try {
-		const response = await fetcher(url);
-		if (!response.ok) return { ok: false, reason: 'unreachable' };
-		bytes = await readCapped(response, limit);
-	} catch {
-		return { ok: false, reason: 'unreachable' };
-	}
-	if (!bytes) return { ok: false, reason: 'too_large' };
-	if ((await sha256Hex(bytes)) !== sha256) return { ok: false, reason: 'wrong_bytes' };
-	try {
-		return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
-	} catch {
-		return { ok: false, reason: 'not_text' };
-	}
 }
 
 /** The first address (the URL, then its mirrors) that serves the pinned bytes, as the realm tries them. */

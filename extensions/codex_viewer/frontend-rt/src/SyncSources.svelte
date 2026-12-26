@@ -8,10 +8,11 @@
 		check,
 		zones,
 		canPropose,
+		canInstall,
 		canConfigure,
 		busy,
 		proposed,
-		onPropose,
+		onInstall,
 		onCheckNow,
 		onSaveInterval,
 		onOpenProposal,
@@ -21,13 +22,15 @@
 		zones: { official: string; local: string };
 		/** Anyone with `proposal.create` may press "Propose install" (§11.4). */
 		canPropose: boolean;
+		/** The caller holds `codex.install`: the realm installs at once or files the proposal, and says which. */
+		canInstall: boolean;
 		/** The admins' `realm.configure`: the interval and "check now". */
 		canConfigure: boolean;
 		busy: boolean;
 		/** The proposals filed from this page, by `<source>@<version>`. */
 		proposed: Record<string, string>;
 		/** `runs` is the release the realm runs of the layer, for a step back to name. */
-		onPropose: (release: Release, runs?: string) => void;
+		onInstall: (release: Release, runs?: string) => void;
 		onCheckNow: () => void;
 		onSaveInterval: (hours: number) => void;
 		onOpenProposal: (proposal: string) => void;
@@ -72,9 +75,13 @@
 					<span class="muted">{t('effective')} <TimeText epoch={release.effective_from} {zones} /></span>
 					{#if proposed[key]}
 						<button type="button" class="btn" onclick={() => onOpenProposal(proposed[key])}>{t('open_proposal', { proposal: proposed[key] })}</button>
-					{:else if canPropose}
-						<button type="button" class="btn" class:primary={!release.step_back} disabled={busy} onclick={() => onPropose(release, runs)}>
-							{release.step_back ? t('propose_step_back') : t('propose_install')}
+					{:else if canInstall || canPropose}
+						<button type="button" class="btn" class:primary={!release.step_back} disabled={busy} onclick={() => onInstall(release, runs)}>
+							{#if canInstall}
+								{release.step_back ? t('step_back_title', { ...release }) : t('install_title', { ...release })}
+							{:else}
+								{release.step_back ? t('propose_step_back') : t('propose_install')}
+							{/if}
 						</button>
 					{/if}
 				</p>
@@ -84,6 +91,9 @@
 			{:else}
 				<p class="muted">{t('nothing_to_install')}</p>
 			{/each}
+			{#if canInstall && source.installable.length}
+				<p class="muted" data-testid="install-hint">{t('install_hint')}</p>
+			{/if}
 		</div>
 	{/each}
 
