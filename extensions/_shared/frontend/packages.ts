@@ -16,11 +16,12 @@ export const MAX_ADDRESS = 2048;
 export const isText = (value: unknown): value is string => typeof value === 'string';
 
 /**
- * Whether `value` is an address the realm fetches: `https://`, printable ASCII with no space, at most MAX_ADDRESS
- * characters, a host, and no user or password before it (nothing up to `@` in the part before the first `/`, `?` or `#`).
+ * Whether `value` is an address the realm fetches: `https://`, printable ASCII with no space and no backslash (which a
+ * browser reads as `/`), at most MAX_ADDRESS characters, a host, and no user or password before it (nothing up to `@` in
+ * the part before the first `/`, `?` or `#`).
  */
 export function isHttps(value: unknown): value is string {
-	if (!isText(value) || value.length > MAX_ADDRESS || !/^[\x21-\x7e]+$/.test(value) || !value.startsWith('https://')) {
+	if (!isText(value) || value.length > MAX_ADDRESS || !/^[\x21-\x5b\x5d-\x7e]+$/.test(value) || !value.startsWith('https://')) {
 		return false;
 	}
 	const authority = value.slice('https://'.length).split(/[/?#]/, 1)[0];

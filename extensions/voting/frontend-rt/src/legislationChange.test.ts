@@ -70,6 +70,14 @@ describe('reading a change list', () => {
 		assert.throws(() => readChangeList('not json'));
 	});
 
+	it('is refused when an address in it is not one the realm fetches, a mirror among them', () => {
+		const entry = CHANGE_LIST.set[0];
+		for (const bad of [{ url: 'https://raw.example.org\\@evil.example/tax.py' }, { mirrors: ['https://user@mirror.example.org/tax.py'] },
+			{ mirrors: ['http://mirror.example.org/tax.py'] }, { mirrors: 'https://mirror.example.org/tax.py' }, { url: 42 }]) {
+			assert.throws(() => readChangeList(JSON.stringify({ ...CHANGE_LIST, set: [{ ...entry, ...bad }] })), /address the realm does not fetch/, JSON.stringify(bad));
+		}
+	});
+
 	it('shows a release\'s chapter that has no address, the realm serves it by checksum', () => {
 		const list = readChangeList(
 			JSON.stringify({

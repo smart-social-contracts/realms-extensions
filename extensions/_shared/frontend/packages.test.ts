@@ -142,6 +142,8 @@ test('an address is one the realm fetches: https, printable ASCII, no user or pa
 		'https://p\u0430ypal.example/x',
 		'https://a.example/\u202Ex',
 		'https://a.example/x\n',
+		'https://a.example\\@b.example/x',
+		'https://a.example/x\\y',
 		' https://a.example/x',
 		42,
 	]) {

@@ -50,6 +50,14 @@ export function readChangeList(text: string): ChangeList {
 		throw new Error('not a change list');
 	}
 	const entries: any[] = Array.isArray(data.set) ? data.set : [];
+	// Every address it gives is one the realm fetches (isHttps), or the realm refuses the whole list. A chapter of a
+	// release may give none: the realm serves it by its checksum.
+	for (const entry of entries) {
+		const mirrors = entry?.mirrors ?? [];
+		if ((entry && 'url' in entry && !isHttps(entry.url)) || !Array.isArray(mirrors) || !mirrors.every(isHttps)) {
+			throw new Error('an address the realm does not fetch');
+		}
+	}
 	const report = data.report;
 	return {
 		realm: isText(data.realm) ? data.realm : '',
