@@ -19,6 +19,8 @@ export interface Scenario {
    * call gets the next reply, the last one again after that. `{ delay: ms, reply }` answers after that long.
    */
   replies: Record<string, any>;
+  /** The action a confirmation answers with (``openModal``): by default the one that is not ``cancel``. */
+  modal?: string;
 }
 
 /** The scenario as JSON for an inline script: a "</script>" in the data must not end the script. */
@@ -38,6 +40,7 @@ function page(scenario: Scenario): string {
   window.asked = [];
   window.navigated = [];
   window.granted = [];
+  window.modals = [];
   const matches = (when, args) => Object.entries(when ?? {}).every(([key, value]) => JSON.stringify(args?.[key]) === JSON.stringify(value));
   const answer = (name, args) => {
     window.asked.push([name, args]);
@@ -53,6 +56,11 @@ function page(scenario: Scenario): string {
     principal: store('carla'),
     locale: store(scenario.locale),
     navigate: async (path) => window.navigated.push(path),
+    // A confirmation is recorded, and answered as the scenario says.
+    openModal: async (payload) => {
+      window.modals.push(payload);
+      return { actionId: scenario.modal ?? payload.actions.find((action) => action.id !== 'cancel')?.id };
+    },
     // Sealing is the host's: here it only records which scope a bid was granted at.
     crypto: {
       encryptForRecipients: async (recipients, payload) => ({ ciphertext: 'enc:' + JSON.stringify(payload), wrappedDeks: { recipients } }),

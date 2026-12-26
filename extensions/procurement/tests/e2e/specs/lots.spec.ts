@@ -162,7 +162,7 @@ test('a late reply to an action does not take the user back to the request they 
   // The award answers about two seconds after it was asked: the page stays on T-7, and T-5 is not read again.
   await page.waitForTimeout(3500);
   await expect(page.getByRole('heading', { name: 'Street lights' })).toBeVisible();
-  expect(await asked(page, 'tender_award')).toEqual([{ tender: 'T-5', lot: '2' }]);
+  expect(await asked(page, 'tender_award')).toEqual([{ tender: 'T-5', lot: '2', bid: 'B-3' }]); // the bid confirmed, always named
   expect(await asked(page, 'tender_get')).toEqual([{ tender: 'T-5' }, { tender: 'T-7' }]);
   // What it said is about T-5, and says so: on T-7 it would be taken for a message about T-7.
   await expect(page.getByText('T-5: Lot 2 awarded to B-3 — contract C-11 signed')).toBeVisible();
@@ -196,7 +196,7 @@ test('a late bid says which request it was made on, not that it was made on the 
   });
   await page.goto(`${url}/extensions/procurement`);
   await page.getByRole('row').filter({ hasText: 'T-6' }).getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByLabel('Amount (quote)').fill('900000');
+  await page.getByLabel(/^Price in/).fill('900000');
   await page.getByRole('button', { name: 'Submit sealed bid' }).click();
   await page.getByRole('button', { name: 'All requests' }).click();
   await page.getByRole('row').filter({ hasText: 'T-7' }).getByRole('button', { name: 'Open', exact: true }).click();
@@ -273,7 +273,7 @@ test('a bid on a tender with lots names the lot, and its sealed scope does too',
   await expect(page.getByTestId('lot-award')).toHaveCount(0); // nothing to award while it is open
   await expect(page.getByTestId('lots').getByTestId('lot-row')).toHaveCount(2);
 
-  await page.getByLabel('Amount (quote)').fill('900000');
+  await page.getByLabel(/^Price in/).fill('900000');
   await page.getByRole('button', { name: 'Submit sealed bid' }).click();
   await expect(page.getByText('Choose the lot your bid is for.')).toBeVisible();
   expect(await asked(page, 'bid_submit')).toEqual([]);
@@ -295,14 +295,19 @@ test('a tender without lots reads as it did: no lots table, one award for the wh
   await expect(page.getByTestId('lot-award')).toHaveCount(0);
   await page.getByRole('button', { name: 'Award', exact: true }).click();
   await expect(page.getByText('Awarded to B-1 — contract C-12 signed')).toBeVisible();
-  expect(await asked(page, 'tender_award')).toEqual([{ tender: 'T-6' }]);
+  expect(await asked(page, 'tender_award')).toEqual([{ tender: 'T-6', bid: 'B-1' }]);
+  // It was confirmed first, with the price of the contract in the realm's currency: 10 base units at 2 decimals.
+  const modals = await page.evaluate(() => (window as any).modals);
+  expect(modals).toHaveLength(1);
+  expect(modals[0].body).toContain('roadco (bid B-1)');
+  expect(modals[0].body).toContain('worth 0.1 REALM');
 });
 
 test('a tender without lots takes bids without a lot, as before', async ({ page }) => {
   scenario = realm(MANAGER, PLAIN_TENDER('open'), { bid_submit: { ok: true, bid: 'B-9' }, department_get: { ok: true, department: { id: 'Infrastructure', head: 'dana' }, positions: [] } });
   await openTender(page);
   await expect(page.getByTestId('bid-lot')).toHaveCount(0);
-  await page.getByLabel('Amount (quote)').fill('900000');
+  await page.getByLabel(/^Price in/).fill('900000');
   await page.getByRole('button', { name: 'Submit sealed bid' }).click();
   await expect(page.getByText('Sealed bid B-9 submitted')).toBeVisible();
   const [bid] = (await asked(page, 'bid_submit')) as Record<string, unknown>[];

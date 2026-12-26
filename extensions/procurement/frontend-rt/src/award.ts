@@ -34,6 +34,18 @@ export function awardee(bids: AwardBid[], lot: string, chosen = ''): AwardBid | 
 	return open.reduce<AwardBid | undefined>((best, bid) => (best && Number(best.score ?? 0) >= Number(bid.score ?? 0) ? best : bid), undefined);
 }
 
+/** Why the page names no bid for an award: the bid chosen is not a revealed one (of ``lot``), or there is none. */
+export function noAwardee(lot: string, chosen = ''): string {
+	if (chosen) return `Bid ${chosen} is not a revealed bid${lot ? ` of lot ${lot}` : ''}: choose another`;
+	return lot ? `Lot ${lot} has no revealed bid to award` : 'There is no revealed bid to award';
+}
+
+/** The arguments of tender_award for the ``bid`` the officer confirmed: it is always named, so that the realm awards that
+ *  bid or refuses, never another one it would pick by the scores of that moment. */
+export function awardArgs(tender: string, bid: AwardBid, lot = '', justification = ''): Record<string, string> {
+	return { tender, bid: bid.id, ...(lot ? { lot } : {}), ...(justification.trim() ? { justification: justification.trim() } : {}) };
+}
+
 /** What an award's confirmation says: which bid of which vendor it goes to, and the price of the contract it signs, with
  *  its unit. */
 export function awardConfirmation(tender: string, bid: AwardBid, symbol: string, decimals: number, lot = '', locale?: string): string {

@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "100 EUR") is refused instead of being sealed as another number.
 - Each revealed bid shows its opened price with the currency, and a bid read before the reveal its sealed price beside
   what its text says. Awarding a tender or a lot first asks for confirmation, naming the bid, its vendor and the
-  contract's price.
+  contract's price, and then names that bid to the realm, the best-scored one too: a score changed since the page was
+  read makes the realm refuse, not award another bid. With no revealed bid to name, the page says so and sends nothing.
 
 ## [0.6.5] - 2026-12-24
 

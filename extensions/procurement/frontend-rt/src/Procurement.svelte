@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
-	import { awardConfirmation, awardee, priceHint, sealedPrice } from './award';
+	import { awardArgs, awardConfirmation, awardee, noAwardee, priceHint, sealedPrice, type AwardBid } from './award';
 	import ContractPage from './ContractPage.svelte';
 	import Contracts from './Contracts.svelte';
 	import LifecycleSteps, { type LifecycleStep } from './LifecycleSteps.svelte';
@@ -563,13 +563,18 @@
 		return act('bid_score', { bid: bidId, scores: marks }, (res) => `Scores saved for ${res.bid ?? bidId} — score ${res.score ?? 0}/100`);
 	}
 
-	/** Whether the officer confirms the award of ``lot`` ("" on a tender without lots) to ``chosen`` or the best-scored bid,
-	 *  having read the price of the contract it signs. A bid the realm would refuse is left to its refusal. */
-	async function awardConfirmed(lot: string, chosen: string): Promise<boolean> {
+	/** The bid the officer confirms for the award of ``lot`` ("" on a tender without lots): ``chosen``, or else the
+	 *  best-scored revealed bid, read with the price of the contract it signs. Null when they do not, or when the page
+	 *  finds no bid to name, which it says. */
+	async function confirmedAwardee(lot: string, chosen: string): Promise<AwardBid | null> {
 		const bid = selected ? awardee(bids, lot, chosen) : undefined;
-		if (!selected || !bid) return true;
+		if (!selected) return null;
+		if (!bid) {
+			actionError = about(selected.id, noAwardee(lot, chosen));
+			return null;
+		}
 		const body = awardConfirmation(selected.id, bid, facts.currency, facts.decimals, lot);
-		if (typeof ctx.openModal !== 'function') return globalThis.confirm?.(body) ?? false;
+		if (typeof ctx.openModal !== 'function') return globalThis.confirm?.(body) ? bid : null;
 		try {
 			const { actionId } = await ctx.openModal({
 				title: 'Award',
@@ -579,25 +584,25 @@
 					{ id: 'award', label: 'Award', tone: 'primary' },
 				],
 			});
-			return actionId === 'award';
+			return actionId === 'award' ? bid : null;
 		} catch {
-			return false;
+			return null;
 		}
 	}
 
 	async function awardTender() {
-		const args: Record<string, unknown> = { tender: selected?.id };
-		if (winningBidId) args.bid = winningBidId;
-		if (awardJustification.trim()) args.justification = awardJustification.trim();
-		if (!(await awardConfirmed('', winningBidId))) return;
+		if (!selected) return;
+		const bid = await confirmedAwardee('', winningBidId);
+		if (!bid) return;
+		const args = awardArgs(selected.id, bid, '', awardJustification);
 		return act('tender_award', args, (res) => `Awarded to ${res.winner} — contract ${res.contract} signed`);
 	}
 
 	async function awardLot(lot: Lot) {
-		const args: Record<string, unknown> = { tender: selected?.id, lot: lot.id };
-		if (lotWinners[lot.id]) args.bid = lotWinners[lot.id];
-		if (lotJustifications[lot.id]?.trim()) args.justification = lotJustifications[lot.id].trim();
-		if (!(await awardConfirmed(lot.id, lotWinners[lot.id] ?? ''))) return;
+		if (!selected) return;
+		const bid = await confirmedAwardee(lot.id, lotWinners[lot.id] ?? '');
+		if (!bid) return;
+		const args = awardArgs(selected.id, bid, lot.id, lotJustifications[lot.id] ?? '');
 		return act('tender_award', args, (res) => t('lot_awarded', { lot: lot.id, winner: res.winner, contract: res.contract }));
 	}
 

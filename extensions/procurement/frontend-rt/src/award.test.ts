@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { awardConfirmation, awardee, sealedPrice } from './award.ts';
+import { awardArgs, awardConfirmation, awardee, noAwardee, sealedPrice } from './award.ts';
 
 describe('the price a bid seals', () => {
 	it('is what the vendor typed in tokens, as base units of the currency', () => {
@@ -42,5 +42,16 @@ describe('the award of a tender', () => {
 		assert.match(text, /roadcorp \(bid B-2\)/);
 		assert.match(text, /worth 52,000 EUR/);
 		assert.match(awardConfirmation('T-1', bids[4], 'EUR', 2, '2', 'en'), /lot 2 of T-1 .* worth 0\.01 EUR/);
+	});
+
+	it('names the confirmed bid, the best-scored one too, so that the realm awards it or refuses', () => {
+		assert.deepEqual(awardArgs('T-1', bids[1]), { tender: 'T-1', bid: 'B-2' });
+		assert.deepEqual(awardArgs('T-1', bids[4], '2', ' cheaper '), { tender: 'T-1', bid: 'B-5', lot: '2', justification: 'cheaper' });
+	});
+
+	it('says why it names none', () => {
+		assert.equal(noAwardee(''), 'There is no revealed bid to award');
+		assert.equal(noAwardee('3'), 'Lot 3 has no revealed bid to award');
+		assert.equal(noAwardee('', 'B-4'), 'Bid B-4 is not a revealed bid: choose another');
 	});
 });
