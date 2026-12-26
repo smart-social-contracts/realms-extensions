@@ -1,5 +1,7 @@
 # Extensions — Agent Guide
 
+- **Size:** max 1,034 files and 81,290 lines of code in the whole repo. Files are all files in git. Lines are code and tests, without blank lines, comments, lockfiles and generated files.
+
 ## What is an extension?
 
 An extension is a self-contained frontend (Svelte) + optional backend (Python `entry.py`) module that runs inside a realm. The frontend is mounted by the main realm shell; the backend runs as a Python module inside the realm canister.
