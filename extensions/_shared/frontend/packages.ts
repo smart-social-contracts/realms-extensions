@@ -10,8 +10,22 @@ export const MAX_CODE = 256 * 1024;
 
 const HEX_64 = /^[0-9a-f]{64}$/;
 
+/** The longest address the realm fetches. */
+export const MAX_ADDRESS = 2048;
+
 export const isText = (value: unknown): value is string => typeof value === 'string';
-export const isHttps = (value: unknown): value is string => isText(value) && value.startsWith('https://');
+
+/**
+ * Whether `value` is an address the realm fetches: `https://`, printable ASCII with no space, at most MAX_ADDRESS
+ * characters, a host, and no user or password before it (nothing up to `@` in the part before the first `/`, `?` or `#`).
+ */
+export function isHttps(value: unknown): value is string {
+	if (!isText(value) || value.length > MAX_ADDRESS || !/^[\x21-\x7e]+$/.test(value) || !value.startsWith('https://')) {
+		return false;
+	}
+	const authority = value.slice('https://'.length).split(/[/?#]/, 1)[0];
+	return authority !== '' && !authority.includes('@');
+}
 /** 64 hex digits, with or without the `sha256:` before them. */
 export const hexOf = (checksum: string): string => checksum.trim().replace(/^sha256:/, '');
 export const isChecksum = (checksum: string): boolean => HEX_64.test(hexOf(checksum));

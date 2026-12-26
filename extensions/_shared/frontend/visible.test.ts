@@ -11,9 +11,9 @@ describe('visibleText', () => {
 	});
 
 	it('keeps line breaks and tabs where code is read, and writes them out on one line', () => {
-		assert.equal(visibleText('a\n\tb', true), 'a\n\tb');
+		assert.equal(visibleText('a\n\tb', { lines: true }), 'a\n\tb');
 		assert.equal(visibleText('a\nb'), 'a\\u{000A}b');
-		assert.equal(visibleText('x = 1 # \u202E', true), 'x = 1 # \\u{202E}');
+		assert.equal(visibleText('x = 1 # \u202E', { lines: true }), 'x = 1 # \\u{202E}');
 	});
 
 	it('leaves visible text as it is, and shows nothing for what is no text', () => {
@@ -22,5 +22,13 @@ describe('visibleText', () => {
 		assert.equal(visibleText(7), '7');
 		assert.equal(visibleText(null), '');
 		assert.equal(visibleText({ toString: () => 'x' }), '');
+	});
+});
+
+describe('visibleText of an address', () => {
+	it('writes out every character but printable ASCII, so a letter of another script shows as one', () => {
+		assert.equal(visibleText('https://p\u0430ypal.example/x', { ascii: true }), 'https://p\\u{0430}ypal.example/x');
+		assert.equal(visibleText('https://café.example', { ascii: true }), 'https://caf\\u{00E9}.example');
+		assert.equal(visibleText('https://a.example/?q=1&r=~', { ascii: true }), 'https://a.example/?q=1&r=~');
 	});
 });

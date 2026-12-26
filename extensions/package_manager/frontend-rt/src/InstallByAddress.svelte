@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		MAX_ADDRESS,
 		MAX_CODE,
 		MAX_LIST,
 		departmentsOf,
@@ -188,6 +189,11 @@
 					</div>
 				{/if}
 			</div>
+			{#if address && !isHttps(address)}
+				<p class="text-xs text-red-700" data-testid="address-refused">
+					An address is https://, in printable ASCII with no space, with no user or password, and at most {MAX_ADDRESS} characters.
+				</p>
+			{/if}
 			{#if department && mayChoose}
 				<p class="text-xs text-gray-500">A department decides only what the realm lets it: the realm refuses the install otherwise.</p>
 			{/if}

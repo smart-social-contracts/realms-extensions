@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { codeFiles, fetchText, installOutcome, installsByAddress, isChecksum, packageInfo, readPackageList, requestInstall } from './packages.ts';
+import { MAX_ADDRESS, codeFiles, fetchText, installOutcome, installsByAddress, isChecksum, isHttps, packageInfo, readPackageList, requestInstall } from './packages.ts';
 
 const HEX = 'a'.repeat(64);
 const listed = (files: unknown[], over = {}) => JSON.stringify({ kind: 'realms-gos/package', format: 1, files, ...over });
@@ -123,4 +123,28 @@ test('the job is not asked again once the realm does not tell, or once the page 
 	const running = async () => (++asked === 3 && leaving.abort(), { ok: true, job: { status: 'running', step: 'build' } });
 	assert.equal(await installOutcome(running, 'J-1', leaving.signal, 0), null);
 	assert.equal(asked, 3);
+});
+
+test('an address is one the realm fetches: https, printable ASCII, no user or password, at most 2,048 characters', () => {
+	for (const ok of ['https://a.example/realms-package.json', 'https://a.example:8443/x?y=1#z', 'https://a.example/p@th/x']) {
+		assert.ok(isHttps(ok), ok);
+	}
+	const long = 'https://a.example/' + 'x'.repeat(MAX_ADDRESS - 18);
+	assert.ok(isHttps(long) && long.length === MAX_ADDRESS);
+	for (const bad of [
+		long + 'x',
+		'http://a.example/x',
+		'https://',
+		'https:///x',
+		'https://user:secret@a.example/x',
+		'https://user@a.example/x',
+		'https://a.example/x y',
+		'https://p\u0430ypal.example/x',
+		'https://a.example/\u202Ex',
+		'https://a.example/x\n',
+		' https://a.example/x',
+		42,
+	]) {
+		assert.equal(isHttps(bad), false, String(bad));
+	}
 });

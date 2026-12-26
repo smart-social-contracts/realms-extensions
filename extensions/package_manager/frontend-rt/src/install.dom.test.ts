@@ -207,6 +207,18 @@ test('what an address names, and who seals it, show each character the member co
 	expect(target.querySelector('[data-testid="address-notes"]')?.textContent).not.toMatch(/[\u202E\u200B\u2066]/);
 });
 
+test('an address with a user or password, or not in ASCII, is refused before it is read', async () => {
+	await open({ files: hello.files });
+	await openAddress();
+	for (const address of ['https://user:secret@registry-id.icp0.io/ext/hello/1.0.0/realms-package.json', 'https://p\u0430ypal.example/x']) {
+		type('install-url', address);
+		await vi.waitFor(() => expect(target.querySelector('[data-testid="address-refused"]')?.textContent).toMatch(/no user or password/));
+		expect(button(/^Check$/).disabled).toBe(true);
+	}
+	type('install-url', hello.args.url);
+	await vi.waitFor(() => expect(target.querySelector('[data-testid="address-refused"]')).toBeNull());
+});
+
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
 	await open({ files: hello.files, permissions: ['proposal.create'] });
 	await openAddress();

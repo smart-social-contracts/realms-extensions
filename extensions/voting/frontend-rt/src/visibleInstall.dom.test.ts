@@ -41,6 +41,20 @@ test("an install's address, name, version and department show what a voter could
 	expect(shown).not.toMatch(/[\u202E\u200B\u2066]/);
 });
 
+test('an address shows each character but printable ASCII written out: a letter of another script can look Latin', async () => {
+	place(InstallFacts, {
+		change: { url: 'https://p\u0430ypal.example/realms-package.json', checksum: 'sha256:' + 'a'.repeat(64), name: 'café', version: '1.0' },
+		extension: '',
+		department: '',
+		open: false,
+		read: async () => null,
+	});
+	await tick();
+	const shown = target.querySelector('[data-testid="install-facts"]')?.textContent ?? '';
+	expect(shown).toContain('https://p\\u{0430}ypal.example/realms-package.json');
+	expect(shown).toContain('café'); // a name is the package's own: only what cannot be seen is written out
+});
+
 test("a package's name, version and code show what a voter could not see, its lines kept", async () => {
 	const code = 'def allow(user):\n\treturn user == "admin"  # \u202E } \u2066 {\n';
 	const sha256 = createHash('sha256').update(code).digest('hex');

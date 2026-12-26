@@ -42,16 +42,17 @@
 	});
 </script>
 
-{#snippet fact(label: string, value: string, wide = false)}
+{#snippet fact(label: string, value: string, wide = false, ascii = false)}
 	<div class={wide ? 'sm:col-span-2' : ''}>
 		<dt class="text-xs text-gray-500">{label}</dt>
-		<dd class="font-mono text-xs break-all text-gray-900">{visibleText(value)}</dd>
+		<dd class="font-mono text-xs break-all text-gray-900">{visibleText(value, { ascii })}</dd>
 	</div>
 {/snippet}
 
 <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm" data-testid="install-facts">
-	{@render fact(t('install_address'), change.url, true)}
-	{@render fact(t('install_checksum'), change.checksum, true)}
+	<!-- An address and a checksum are ASCII: any other character is written out, as a letter of another script can look like a Latin one. -->
+	{@render fact(t('install_address'), change.url, true, true)}
+	{@render fact(t('install_checksum'), change.checksum, true, true)}
 	{#if change.name}{@render fact(t('install_name'), change.name)}{/if}
 	{#if change.version}{@render fact(t('install_version'), change.version)}{/if}
 	{@render fact(t('install_decides'), department || t('install_whole_realm'))}

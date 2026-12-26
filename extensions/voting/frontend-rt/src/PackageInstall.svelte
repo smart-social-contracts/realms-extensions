@@ -57,7 +57,7 @@
 				{:else if text && 'error' in text}
 					<p class="text-xs text-red-700 mt-2">{t('package_unreadable', { reason: text.error })}</p>
 				{:else if text}
-					<pre class="text-xs bg-gray-50 border border-gray-200 rounded-lg p-3 mt-2 overflow-auto max-h-96 text-gray-700" data-testid="package-text">{visibleText(text.text, true)}</pre>
+					<pre class="text-xs bg-gray-50 border border-gray-200 rounded-lg p-3 mt-2 overflow-auto max-h-96 text-gray-700" data-testid="package-text">{visibleText(text.text, { lines: true })}</pre>
 				{/if}
 			</li>
 		{/each}
