@@ -139,7 +139,8 @@
 				const refused = seal.required && isPackage !== false;
 				const why = !refused ? '' : isPackage ? ', and this realm requires one' : ', and this realm requires one, except for a layered codex’s change list';
 				notes.push(
-					seal.sealed
+					// "Sealed" is the realm's own answer, package_seal's `sealed: true`, and nothing else.
+					seal.sealed === true
 						? { tone: 'good', text: `Sealed: ${visibleText(seal.by)} vouches for this checksum.` }
 						: { tone: refused ? 'bad' : 'plain', text: `No seal${why}: ${visibleText(seal.reason)}.` },
 				);

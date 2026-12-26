@@ -274,6 +274,15 @@ test("a codex's address left unnamed is a layered codex's change list; one read 
 	expect(installed()[1]).toEqual(['codex_install', { ...town.args, codex: 'town', version: '2.0.0' }]);
 });
 
+test("an address is said to be sealed only when the realm's package_seal answers sealed: true", async () => {
+	await open({ files: hello.files, seal: { sealed: 'true', by: 'market-id', reason: 'nobody vouches', required: true } });
+	await openAddress();
+	type('install-url', hello.args.url);
+	await press(/^Check$/);
+	await notes(/No seal, and this realm requires one: nobody vouches\./);
+	expect(target.querySelector('[data-testid="address-notes"]')?.textContent).not.toMatch(/Sealed/);
+});
+
 test('other bytes than the checksum’s are told before the install, and a department can be asked to decide', async () => {
 	await open({ files: hello.files, permissions: ['proposal.create'] });
 	await openAddress();

@@ -395,6 +395,17 @@ function packaged(op: string, manifest: Record<string, unknown>, more: Record<st
 
 const SEALED = { sealed: true, by: 'market-id', reason: '', required: true };
 
+test("says a package is sealed only when the realm's package_seal answers sealed: true, and names who as it is", async () => {
+	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
+	for (const sealed of ['true', 1, 'yes']) {
+		await open({ proposal: proposal(action), files, seal: { ...SEALED, sealed } });
+		expect(text('seal')).not.toMatch(/has a seal/);
+		closePage();
+	}
+	await open({ proposal: proposal(action), files, seal: { ...SEALED, by: 'market\u202E-id' } });
+	expect(text('seal')).toBe('The checksum has a seal: market\\u{202E}-id, whom this realm trusts, vouches for it.');
+});
+
 test('shows what an extension package brings, its code and its seal, before the vote', async () => {
 	const { files, action } = packaged('extension_install', { id: 'hello', version: '1.0.0' });
 	await open({ proposal: proposal(action), files, seal: SEALED });
