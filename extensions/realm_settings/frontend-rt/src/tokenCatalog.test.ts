@@ -31,6 +31,11 @@ test('the picker shows the token whose ledger the realm has, and no choice while
 	assert.deepEqual(['ttttt-tt', ' bbbbb-bb ', 'zzzzz-zz', ''].map((ledger) => tokenChoiceOf([btc, usdc, play], ledger)), ['TEST', 'ckBTC', 'custom', '']);
 });
 
+test('a reader who is not shown the ledger sees the token by its symbol', () => {
+	assert.deepEqual(['test', 'MINE', ''].map((symbol) => tokenChoiceOf([btc, usdc, play], '', symbol)), ['TEST', 'custom', '']);
+	assert.equal(tokenChoiceOf([btc, usdc, play], 'zzzzz-zz', 'TEST'), 'custom', 'a ledger shown counts more');
+});
+
 test('a realm that does not say disables real money on the test sites only', () => {
 	assert.deepEqual(['staging', 'demo', 'test', 'ic', null].map((n) => resolveDisableMonetaryTokens(undefined, n)), [true, true, true, false, false]);
 	assert.equal(resolveDisableMonetaryTokens(false, 'demo'), false);
