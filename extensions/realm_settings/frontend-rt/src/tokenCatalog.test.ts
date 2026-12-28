@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { isTokenChoiceSelectable, matchSharedToken, resolveDisableMonetaryTokens, sharedTokenOptions } from './tokenCatalog.ts';
+import { isTokenChoiceSelectable, matchSharedToken, resolveDisableMonetaryTokens, sharedTokenOptions, tokenChoiceOf } from './tokenCatalog.ts';
 
 const CATALOG = [
 	{ symbol: 'ckBTC', ledger: 'bbbbb-bb', monetary: true, available: false },
@@ -31,6 +31,12 @@ test('the realm\'s token is found by its ledger, then by its symbol', () => {
 	assert.equal(matchSharedToken([btc, usdc], { symbol: 'ckUSDC', token_canister_id: 'bbbbb-bb' }), btc);
 	assert.equal(matchSharedToken([btc, usdc], { symbol: 'CKUSDC' }), usdc);
 	assert.equal(matchSharedToken([btc, usdc], {}), undefined);
+	assert.equal(matchSharedToken([play], { symbol: 'TEST', token_canister_id: 'zzzzz-zz' }), undefined, 'a ledger of its own');
+});
+
+test('the picker shows the token the realm has, and no choice while it has none', () => {
+	const choice = (symbol: string, token_canister_id: string) => tokenChoiceOf([btc, usdc, play], { symbol, token_canister_id });
+	assert.deepEqual([choice('', 'ttttt-tt'), choice('TEST', 'zzzzz-zz'), choice('', '')], ['TEST', 'custom', '']);
 });
 
 test('a realm that does not say disables real money on the test sites only', () => {

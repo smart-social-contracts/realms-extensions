@@ -18,7 +18,7 @@
 	import {
 		CUSTOM_TOKEN_ID,
 		isTokenChoiceSelectable,
-		matchSharedToken,
+		tokenChoiceOf,
 		resolveDisableMonetaryTokens,
 		sharedTokenOptions,
 		type SharedTokenOption,
@@ -304,15 +304,10 @@
 
 			tokenOptions = sharedTokenOptions(catalog.ok ? catalog.tokens : null);
 			if (!tokenOptions.length) tokenOptions = sharedTokenOptions(realm.shared_tokens_json);
-			const matched = matchSharedToken(tokenOptions, {
+			tokenChoice = tokenChoiceOf(tokenOptions, {
 				symbol: realmSettingsCurrency,
 				token_canister_id: realmSettingsTokenCanisterId,
 			});
-			tokenChoice =
-				matched?.id ??
-				(realmSettingsTokenCanisterId
-					? CUSTOM_TOKEN_ID
-					: (tokenOptions.find((token) => !token.monetary && token.available) ?? tokenOptions[0])?.id ?? CUSTOM_TOKEN_ID);
 
 			const info = snapshotRealmInfo();
 			const flag = realm.test_flags?.test_mode_disable_monetary_tokens;
@@ -353,10 +348,10 @@
 		realmSettingsCurrencyDecimals = option.decimals;
 	}
 
-	// Typing a ledger of one's own turns a catalog choice into a custom token.
+	// Typing a ledger of one's own turns a catalog choice, or none, into a custom token.
 	function onLedgerInput() {
 		const chosen = tokenOptions.find((item) => item.id === tokenChoice);
-		if (chosen && chosen.ledger !== realmSettingsTokenCanisterId.trim()) tokenChoice = CUSTOM_TOKEN_ID;
+		if (chosen?.ledger !== realmSettingsTokenCanisterId.trim()) tokenChoice = CUSTOM_TOKEN_ID;
 	}
 
 	const ledgerLocked = $derived(
@@ -1007,7 +1002,7 @@
 							'w-full px-3 py-2 border rounded-lg text-sm',
 							tokenChoice !== CUSTOM_TOKEN_ID ? 'border-gray-200 bg-gray-50 text-gray-700' : 'border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500',
 						)} />
-					<p class="mt-1 text-xs text-gray-500">{tokenChoice === CUSTOM_TOKEN_ID ? 'Symbol of your custom token.' : 'Filled in from the token you chose.'}</p>
+					<p class="mt-1 text-xs text-gray-500">{tokenChoice === CUSTOM_TOKEN_ID ? 'Symbol of your custom token.' : 'Filled in from the token you choose.'}</p>
 				</div>
 				<div>
 					<label for="rs-decimals" class="block text-sm font-medium text-gray-700 mb-1">Decimals</label>
@@ -1017,7 +1012,7 @@
 							'w-full px-3 py-2 border rounded-lg text-sm',
 							tokenChoice !== CUSTOM_TOKEN_ID ? 'border-gray-200 bg-gray-50 text-gray-700' : 'border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500',
 						)} />
-					<p class="mt-1 text-xs text-gray-500">{tokenChoice === CUSTOM_TOKEN_ID ? 'Decimals of your custom token (0–18).' : 'Filled in from the token you chose.'}</p>
+					<p class="mt-1 text-xs text-gray-500">{tokenChoice === CUSTOM_TOKEN_ID ? 'Decimals of your custom token (0–18).' : 'Filled in from the token you choose.'}</p>
 				</div>
 			</div>
 			{#if !currencyValid}

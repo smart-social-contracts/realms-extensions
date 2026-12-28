@@ -79,15 +79,20 @@ export function matchSharedToken(
 	input: { symbol?: string; token_canister_id?: string }
 ): SharedTokenOption | undefined {
 	const canister = (input.token_canister_id || '').trim();
-	if (canister) {
-		const byLedger = options.find((token) => token.ledger === canister);
-		if (byLedger) return byLedger;
-	}
+	if (canister) return options.find((token) => token.ledger === canister);
 	const symbol = (input.symbol || '').trim().toUpperCase();
 	if (!symbol) return undefined;
 	return options.find(
 		(token) => token.id.toUpperCase() === symbol || token.symbol.toUpperCase() === symbol
 	);
+}
+
+/** The card of the token a realm has: '' while it has none, so that no choice looks made. */
+export function tokenChoiceOf(
+	options: SharedTokenOption[],
+	input: { symbol?: string; token_canister_id?: string }
+): string {
+	return matchSharedToken(options, input)?.id ?? ((input.token_canister_id || '').trim() ? CUSTOM_TOKEN_ID : '');
 }
 
 /** Whether a catalog token can be chosen: not one the realm's host marks unavailable, nor real money where the realm
