@@ -19,7 +19,6 @@
 		CUSTOM_TOKEN_ID,
 		isTokenChoiceSelectable,
 		matchSharedToken,
-		monetaryUnavailableLabel,
 		resolveDisableMonetaryTokens,
 		sharedTokenOptions,
 		type SharedTokenOption,
@@ -71,9 +70,12 @@
 	let liveVotingWindowSeconds = $state<number | null>(null);
 	let tokenChoice = $state('');
 	let monetaryTokensDisabled = $state(false);
-	let tokenPickerLocale = $state('en');
 	let tokenOptions = $state<SharedTokenOption[]>([]);
-	const customSelectable = $derived(isTokenChoiceSelectable(CUSTOM_TOKEN_ID, monetaryTokensDisabled));
+	const testTokens = $derived(tokenOptions.filter((token) => !token.monetary));
+	const realTokens = $derived(tokenOptions.filter((token) => token.monetary));
+	const noRealMoney = $derived(
+		realTokens.length > 0 && !realTokens.some((token) => isTokenChoiceSelectable(token, monetaryTokensDisabled)),
+	);
 
 	let savePreview = $state<null | { appliesDirectly: boolean; policy: string; governedBy: string }>(null);
 	let governanceAppliesDirectly = $state(true);
@@ -308,7 +310,9 @@
 			});
 			tokenChoice =
 				matched?.id ??
-				(realmSettingsTokenCanisterId ? CUSTOM_TOKEN_ID : tokenOptions[0]?.id ?? CUSTOM_TOKEN_ID);
+				(realmSettingsTokenCanisterId
+					? CUSTOM_TOKEN_ID
+					: (tokenOptions.find((token) => !token.monetary && token.available) ?? tokenOptions[0])?.id ?? CUSTOM_TOKEN_ID);
 
 			const info = snapshotRealmInfo();
 			const flag = realm.test_flags?.test_mode_disable_monetary_tokens;
@@ -319,7 +323,6 @@
 						? info.testModeDisableMonetaryTokens
 						: undefined;
 			monetaryTokensDisabled = resolveDisableMonetaryTokens(explicitDisable, String(realm.network || ''));
-			tokenPickerLocale = String(info?.primaryLanguage || 'en');
 
 			liveVotingWindowSeconds = null;
 			governanceVotingWindowDays = null;
@@ -342,7 +345,7 @@
 
 	function selectTokenChoice(id: string) {
 		const option = tokenOptions.find((item) => item.id === id);
-		if (!isTokenChoiceSelectable(id, monetaryTokensDisabled, option?.monetary)) return;
+		if (!isTokenChoiceSelectable(option, monetaryTokensDisabled)) return;
 		tokenChoice = id;
 		if (!option) return;
 		realmSettingsTokenCanisterId = option.ledger;
@@ -357,12 +360,10 @@
 	}
 
 	const ledgerLocked = $derived(
-		monetaryTokensDisabled &&
-			!isTokenChoiceSelectable(
-				tokenChoice,
-				true,
-				tokenOptions.find((item) => item.id === tokenChoice)?.monetary,
-			),
+		!isTokenChoiceSelectable(
+			tokenOptions.find((item) => item.id === tokenChoice),
+			monetaryTokensDisabled,
+		),
 	);
 
 	async function saveRealmSettings() {
@@ -510,6 +511,31 @@
 		loadLifecycle();
 	});
 </script>
+
+{#snippet tokenCard(id: string, title: string, description: string, token?: SharedTokenOption)}
+	{@const selectable = isTokenChoiceSelectable(token, monetaryTokensDisabled)}
+	<label
+		class={cn(
+			'flex items-start gap-3 rounded-lg border p-3',
+			tokenChoice === id ? 'border-gray-900 bg-gray-50' : 'border-gray-200',
+			!selectable && 'opacity-60 cursor-not-allowed bg-gray-100',
+		)}
+	>
+		<input
+			type="radio"
+			name="rs-token-choice"
+			value={id}
+			checked={tokenChoice === id}
+			disabled={!selectable}
+			onchange={() => selectTokenChoice(id)}
+			class="mt-1"
+		/>
+		<div>
+			<strong class="text-sm text-gray-900">{title}</strong>
+			<p class="text-xs text-gray-600">{description}</p>
+		</div>
+	</label>
+{/snippet}
 
 <style>
 	.chrome-tab {
@@ -932,57 +958,25 @@
 				Changing the ledger requires <code class="bg-gray-100 px-1 rounded">realm.configure.tokens</code>.
 			</p>
 			<div class="space-y-3 mb-5">
-				{#each tokenOptions as token (token.id)}
-					{@const selectable = isTokenChoiceSelectable(token.id, monetaryTokensDisabled, token.monetary)}
-					<label
-						class={cn(
-							'flex items-start gap-3 rounded-lg border p-3',
-							tokenChoice === token.id ? 'border-gray-900 bg-gray-50' : 'border-gray-200',
-							!selectable && 'opacity-60 cursor-not-allowed bg-gray-100',
-						)}
-					>
-						<input
-							type="radio"
-							name="rs-token-choice"
-							value={token.id}
-							checked={tokenChoice === token.id}
-							disabled={!selectable}
-							onchange={() => selectTokenChoice(token.id)}
-							class="mt-1"
-						/>
-						<div>
-							<strong class="text-sm text-gray-900">{token.name}</strong>
-							<p class="text-xs text-gray-600">{token.description}</p>
-							{#if !selectable}
-								<p class="text-xs text-gray-500 mt-1">{monetaryUnavailableLabel(tokenPickerLocale)}</p>
-							{/if}
-						</div>
-					</label>
-				{/each}
-				<label
-					class={cn(
-						'flex items-start gap-3 rounded-lg border p-3',
-						tokenChoice === CUSTOM_TOKEN_ID ? 'border-gray-900 bg-gray-50' : 'border-gray-200',
-						!customSelectable && 'opacity-60 cursor-not-allowed bg-gray-100',
-					)}
-				>
-					<input
-						type="radio"
-						name="rs-token-choice"
-						value={CUSTOM_TOKEN_ID}
-						checked={tokenChoice === CUSTOM_TOKEN_ID}
-						disabled={!customSelectable}
-						onchange={() => selectTokenChoice(CUSTOM_TOKEN_ID)}
-						class="mt-1"
-					/>
-					<div>
-						<strong class="text-sm text-gray-900">Custom token</strong>
-						<p class="text-xs text-gray-600">Your own ICRC-1 ledger canister.</p>
-						{#if !customSelectable}
-							<p class="text-xs text-gray-500 mt-1">{monetaryUnavailableLabel(tokenPickerLocale)}</p>
-						{/if}
-					</div>
-				</label>
+				{#if testTokens.length}
+					<h3 class="text-sm font-semibold text-gray-700">Test money</h3>
+					{#each testTokens as token (token.id)}
+						{@render tokenCard(token.id, `${token.name} (${token.symbol})`, 'No real value. For trying things out.', token)}
+					{/each}
+				{/if}
+				{#if realTokens.length}
+					<h3 class="text-sm font-semibold text-gray-700">Real money{noRealMoney ? ': not available in Alpha' : ''}</h3>
+					{#each realTokens as token (token.id)}
+						{@render tokenCard(token.id, token.name, token.description, token)}
+					{/each}
+				{/if}
+				<h3 class="text-sm font-semibold text-gray-700">Your own token</h3>
+				{@render tokenCard(CUSTOM_TOKEN_ID, 'Custom token', 'Your own ICRC-1 ledger canister.')}
+				{#if noRealMoney}
+					<p class="text-sm text-amber-700" role="note">
+						Don't use real money during Alpha: the software may still have faults.
+					</p>
+				{/if}
 			</div>
 			<div class="space-y-4">
 				<div>

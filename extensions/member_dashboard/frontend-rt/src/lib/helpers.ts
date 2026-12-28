@@ -26,6 +26,8 @@ export type RealmInvoice = {
 	decimals?: number | null;
 	/** The ledger the realm checks the payment on. */
 	ledger?: string;
+	/** The page that mints and sends the token, for test money the realm's host offers. */
+	page?: string;
 };
 
 export type RealmNotification = {
@@ -92,6 +94,7 @@ export function invoiceFromRealm(inv: RealmInvoice): Record<string, unknown> {
 			amount_raw: raw,
 			decimals: places,
 			ledger: typeof inv.ledger === 'string' ? inv.ledger : '',
+			test_money: Boolean(inv.page) && places != null,
 			currency: inv.symbol,
 		},
 	};

@@ -37,6 +37,7 @@
   "invoices_empty_title": "Rien à payer",
   "invoices_empty_body": "Vous n’avez aucune facture pour le moment.",
   "refresh": "Actualiser",
+  "invoice_pay_test_money": "Payer en argent fictif",
   "invoice_paid_title": "Tout est bon",
   "notice_close": "Fermer",
   "invoice_unnamed": "facture",

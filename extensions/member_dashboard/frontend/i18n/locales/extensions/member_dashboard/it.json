@@ -37,6 +37,7 @@
   "invoices_empty_title": "Niente da pagare",
   "invoices_empty_body": "Al momento non hai fatture.",
   "refresh": "Aggiorna",
+  "invoice_pay_test_money": "Paga con denaro di prova",
   "invoice_paid_title": "Tutto a posto",
   "notice_close": "Chiudi",
   "invoice_unnamed": "fattura",

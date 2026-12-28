@@ -17,6 +17,7 @@ export interface SharedTokenCatalogEntry {
 	symbol?: string;
 	description?: string;
 	monetary?: boolean;
+	available?: boolean;
 }
 
 export interface SharedTokenOption {
@@ -27,7 +28,9 @@ export interface SharedTokenOption {
 	decimals: number;
 	ledger: string;
 	indexer?: string;
-	monetary?: boolean;
+	monetary: boolean;
+	/** False where the realm's host offers it no longer. */
+	available: boolean;
 }
 
 const TOKEN_INFO: Record<string, { name: string; description: string }> = {
@@ -41,7 +44,7 @@ const TOKEN_INFO: Record<string, { name: string; description: string }> = {
 	}
 };
 
-/** Symbols that are not real money and stay selectable when monetary tokens are disabled. */
+/** Symbols that are not real money when their entry does not say. */
 const NON_MONETARY = new Set(['RLM', 'REALMS']);
 
 export function sharedTokenOptions(
@@ -64,7 +67,8 @@ export function sharedTokenOptions(
 			decimals: entry.decimals ?? 8,
 			ledger,
 			indexer: String(entry.indexer || '').trim() || undefined,
-			monetary: typeof entry.monetary === 'boolean' ? entry.monetary : undefined
+			monetary: entry.monetary ?? !NON_MONETARY.has(symbol.toUpperCase()),
+			available: entry.available !== false
 		});
 	}
 	return out;
@@ -86,20 +90,10 @@ export function matchSharedToken(
 	);
 }
 
-export function isTokenChoiceSelectable(
-	choiceId: string,
-	monetaryDisabled: boolean,
-	monetary?: boolean
-): boolean {
-	if (!monetaryDisabled) return true;
-	if (monetary === false) return true;
-	return NON_MONETARY.has((choiceId || '').trim().toUpperCase());
-}
-
-export function monetaryUnavailableLabel(locale: string): string {
-	const id = (locale || '').trim().toLowerCase();
-	if (id === 'es' || id.startsWith('es-')) return 'No disponible en esta demo';
-	return 'Not available in this demo';
+/** Whether a catalog token can be chosen: not one the realm's host marks unavailable, nor real money where the realm
+ * disables it. A custom ledger (no option) always can. */
+export function isTokenChoiceSelectable(token: SharedTokenOption | undefined, monetaryDisabled: boolean): boolean {
+	return !token || (token.available && !(token.monetary && monetaryDisabled));
 }
 
 export function resolveDisableMonetaryTokens(

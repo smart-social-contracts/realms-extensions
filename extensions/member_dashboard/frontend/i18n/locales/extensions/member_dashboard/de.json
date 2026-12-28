@@ -37,6 +37,7 @@
   "invoices_empty_title": "Nichts zu zahlen",
   "invoices_empty_body": "Sie haben gerade keine Rechnungen.",
   "refresh": "Aktualisieren",
+  "invoice_pay_test_money": "Mit Testgeld bezahlen",
   "invoice_paid_title": "Alles gut",
   "notice_close": "Schließen",
   "invoice_unnamed": "Rechnung",

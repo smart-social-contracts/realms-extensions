@@ -37,6 +37,7 @@
   "invoices_empty_title": "暂无待付",
   "invoices_empty_body": "你现在没有发票。",
   "refresh": "刷新",
+  "invoice_pay_test_money": "用测试货币支付",
   "invoice_paid_title": "没问题",
   "notice_close": "关闭",
   "invoice_unnamed": "发票",

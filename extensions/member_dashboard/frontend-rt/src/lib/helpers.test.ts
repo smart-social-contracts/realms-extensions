@@ -210,6 +210,12 @@ describe('invoiceFromRealm', () => {
 		assert.equal(invoiceFromRealm({ ...fee, decimals: 8 }).amount, '86');
 	});
 
+	it('is payable with test money only where the realm names the page that mints it', () => {
+		const inTestMoney = (inv: object) => (invoiceFromRealm({ ...eurx, ...inv }).payment as Record<string, unknown>).test_money;
+		assert.equal(inTestMoney({ page: 'https://test.money' }), true);
+		assert.deepEqual([{}, { page: '' }, { page: 'https://test.money', decimals: null }].map(inTestMoney), [false, false, false]);
+	});
+
 	it('says an amount the realm gives no decimals for is in base units, and guesses none', () => {
 		for (const decimals of [undefined, null, -1, 2.5, '6']) {
 			const shown = invoiceFromRealm({ ...eurx, decimals } as any);
