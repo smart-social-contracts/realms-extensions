@@ -111,5 +111,6 @@
   "mark_fixed": "fijo",
   "mark_extension": "extensión",
   "mark_overridable": "reemplazable",
-  "ai_answers_can_be_wrong": "Las respuestas las escribe una IA y pueden ser erróneas"
+  "ai_answers_can_be_wrong": "Las respuestas las escribe una IA y pueden ser erróneas",
+  "text_unreadable": "No se pudo leer el texto de este códice."
 }
