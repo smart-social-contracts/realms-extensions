@@ -175,6 +175,9 @@
 	let explainButtonLabel = $derived(
 		currentSelection?.text?.trim() ? 'Explain selection' : 'Explain codex',
 	);
+	let canExplain = $derived(
+		!detailLoading && !!selectedCodex && !!explainPrompt(selectedCodex, currentSelection),
+	);
 
 	/** A realm read operation's reply, or null when it fails or is not available to the caller. */
 	async function read(name: string, args: Record<string, unknown> = {}): Promise<any> {
@@ -542,7 +545,7 @@
 			sidebarCollapsed = true;
 			persistSidebarCollapsed(true);
 		}
-		if (selectedCodex && getCodexId(selectedCodex) === getCodexId(codex) && selectedCodex.code != null) {
+		if (selectedCodex && getCodexId(selectedCodex) === getCodexId(codex) && selectedCodex.code) {
 			if (!opts.preserveRange) {
 				currentSelection = null;
 				if (!opts.skipUrlSync) initialRange = null;
@@ -727,11 +730,9 @@
 		selection: SelectionInfo | null,
 		opts: { autoSend?: boolean } = {},
 	) {
-		ctx.host?.dispatch?.({
-			type: 'assistant.prompt',
-			autoSend: opts.autoSend !== false,
-			...(explainPrompt(codex, selection) ?? {}),
-		});
+		const prompt = explainPrompt(codex, selection);
+		if (!prompt) return;
+		ctx.host?.dispatch?.({ type: 'assistant.prompt', autoSend: opts.autoSend !== false, ...prompt });
 	}
 
 	/** Look at another layer of the stack: what it inherits is read where it is published, if the realm lacks it. */
@@ -1136,6 +1137,7 @@
 								type="button"
 								class="btn-action btn-explain"
 								onclick={explainWithAI}
+								disabled={!canExplain}
 								title={explainButtonLabel}
 								aria-label={explainButtonLabel}
 							>
@@ -1192,6 +1194,9 @@
 					{#if aiAssistantEnabled}
 						<!-- Explain asks the AI assistant: say so where the button is. -->
 						<p class="ai-notice">{t('ai_answers_can_be_wrong')}</p>
+						{#if !detailLoading && !editorCode}
+							<p class="ai-notice unreadable" role="status">{t('text_unreadable')}</p>
+						{/if}
 					{/if}
 				</div>
 
@@ -1641,6 +1646,11 @@
 		opacity: 0.92;
 	}
 
+	.btn-explain:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
 	@media (max-width: 720px) {
 		/* One pane at a time: the open file list takes the screen, and choosing a file closes it. */
 		.codex-sidebar {
@@ -1692,6 +1702,8 @@
 		font-size: 0.75rem;
 		color: #6b7280;
 	}
+
+	.unreadable { color: #991b1b; }
 
 	.editor-description {
 		padding: 8px 16px;

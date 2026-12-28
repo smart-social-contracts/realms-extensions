@@ -111,5 +111,6 @@
   "mark_fixed": "fest",
   "mark_extension": "Erweiterung",
   "mark_overridable": "überschreibbar",
-  "ai_answers_can_be_wrong": "Die Antworten werden von einer KI geschrieben und können falsch sein."
+  "ai_answers_can_be_wrong": "Die Antworten werden von einer KI geschrieben und können falsch sein.",
+  "text_unreadable": "Der Text dieses Codex konnte nicht gelesen werden."
 }

@@ -106,6 +106,7 @@ const TAMPERED = 'TAMPERED = 1\n';
 const lines = (page: Page) => page.locator('.monaco-editor .view-lines');
 const domain = (page: Page, name: string) => page.locator('.domain-main', { hasText: name });
 const explain = (page: Page) => page.locator('.btn-explain');
+const unreadable = (page: Page) => page.locator('.unreadable');
 /** One layer of the stack, by the name it shows (`es` for `eu/es`: `stackOf` names a layer by its last segment). */
 const layer = (page: Page, name: string) =>
   page.locator('.layer-item').filter({ has: page.locator('.layer-name', { hasText: new RegExp(`^${name}$`) }) });
@@ -120,6 +121,36 @@ async function openSource(page: Page, query = '') {
   await page.route(/raw\.githubusercontent\.com/, (route) => route.fulfill({ status: 404, body: '' }));
   await page.goto(`${url}/extensions/codex_viewer${query}`);
   await page.getByRole('tab', { name: 'Source' }).click();
+}
+
+/** A realm on a codex of the earlier kind: two versions of one package, one active, their text in the file registry. */
+const EARLIER: Scenario = {
+  locale: 'en',
+  config: { fileRegistryCanisterId: 'aaaaa-aa' },
+  replies: {
+    codex_status: status({
+      codex: { id: 'agora@1.2.0', version: '1.2.0', status: 'active', installed_at: 300, previous: '' },
+      history: [
+        { id: 'agora@1.2.0', version: '1.2.0', status: 'active', installed_at: 300 },
+        { id: 'agora@1.1.0', version: '1.1.0', status: 'inactive', installed_at: 200 },
+      ],
+      sync_sources: [],
+    }),
+    me: ME(['proposal.create']),
+    realm_info: INFO('Europe/Madrid'),
+    codex_views: { ok: true, views: {} },
+  },
+};
+
+/** Serve that registry; `text` settles when the codex's text may go out, to false when it cannot be read. */
+async function serveRegistry(page: Page, text = Promise.resolve(true)) {
+  await page.route(/aaaaa-aa\.localhost/, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const headers = { 'access-control-allow-origin': '*' };
+    if (path.endsWith('/backend/hooks.py') && (await text)) return route.fulfill({ body: `HOOKS = "${path}"\n`, headers });
+    if (path.endsWith('/manifest.json')) return route.fulfill({ body: '{"name":"Agora","description":"d"}', headers });
+    return route.fulfill({ status: 404, body: '', headers });
+  });
 }
 
 test('one click sends the question and the whole chapter, once', async ({ page }) => {
@@ -308,7 +339,7 @@ test('a chapter whose text passes its check when read again is cited again', asy
   await page.getByRole('tab', { name: 'Source' }).click();
   await expect(page.getByTestId('published-error')).toContainText('is not the published', { timeout: 30000 });
 
-  // Another chapter and back: that reads the chapter again (picking the open one again does not).
+  // Another chapter and back: that reads the chapter again.
   served = EU_TEXT;
   await layer(page, 'es').click();
   await domain(page, 'tax').click();
@@ -393,6 +424,7 @@ test('a chapter the realm cannot read is still pointed at by its digest', async 
   await openSource(page);
   await domain(page, 'tax').click();
   await expect(page.locator('.editor-title')).toHaveText('eu/es/vc/tax.py');
+  await expect(unreadable(page)).toBeVisible();
 
   await explain(page).click();
 
@@ -441,32 +473,10 @@ test('there is no button where the realm has no assistant', async ({ page }) => 
 });
 
 test('an earlier codex the realm no longer runs is not said to run here', async ({ page }) => {
-  // A realm on a codex of the earlier kind: two versions of one package, one active. Both carry the same display
-  // name, so the question names the version, and the standing comes from the history's own status.
-  await page.route(/aaaaa-aa\.localhost/, (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const headers = { 'access-control-allow-origin': '*' };
-    if (path.endsWith('/backend/hooks.py')) return route.fulfill({ body: `HOOKS = "${path}"\n`, headers });
-    if (path.endsWith('/manifest.json')) return route.fulfill({ body: '{"name":"Agora","description":"d"}', headers });
-    return route.fulfill({ status: 404, body: '' });
-  });
-  scenario = {
-    locale: 'en',
-    config: { fileRegistryCanisterId: 'aaaaa-aa' },
-    replies: {
-      codex_status: status({
-        codex: { id: 'agora@1.2.0', version: '1.2.0', status: 'active', installed_at: 300, previous: '' },
-        history: [
-          { id: 'agora@1.2.0', version: '1.2.0', status: 'active', installed_at: 300 },
-          { id: 'agora@1.1.0', version: '1.1.0', status: 'inactive', installed_at: 200 },
-        ],
-        sync_sources: [],
-      }),
-      me: ME(['proposal.create']),
-      realm_info: INFO('Europe/Madrid'),
-      codex_views: { ok: true, views: {} },
-    },
-  };
+  // Both versions carry the same display name, so the question names the version, and the standing comes from the
+  // history's own status.
+  await serveRegistry(page);
+  scenario = EARLIER;
   await page.goto(`${url}/extensions/codex_viewer`);
   const tab = page.getByRole('tab', { name: 'Source' });
   if (await tab.count()) await tab.click();
@@ -490,4 +500,42 @@ test('an earlier codex the realm no longer runs is not said to run here', async 
   expect(prompt.message).not.toContain('runs here');
   expect(prompt.message).not.toMatch(/overrid/i);
   expect(prompt.context.label).toBe('agora@1.1.0');
+});
+
+test('a click before the text has loaded asks nothing, and one after it asks', async ({ page }) => {
+  let arrive = (_: boolean) => {};
+  await serveRegistry(page, new Promise<boolean>((done) => (arrive = done)));
+  scenario = EARLIER;
+  await page.goto(`${url}/extensions/codex_viewer`);
+  await expect(page.getByText('Loading code…')).toBeVisible();
+
+  await explain(page).click({ force: true });
+  expect(await prompts(page)).toEqual([]);
+  await expect(explain(page)).toBeDisabled();
+  await expect(unreadable(page)).toHaveCount(0);
+
+  arrive(true);
+  await expect(lines(page)).toContainText('1.2.0', { timeout: 30000 });
+  await explain(page).click();
+  const sent = await prompts(page);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].message).toContain('Explain agora@1.2.0');
+  expect(sent[0].context.text).toContain('HOOKS');
+});
+
+test('a codex whose text cannot be read says so, and an explain link to it asks nothing', async ({ page }) => {
+  await serveRegistry(page, Promise.resolve(false));
+  scenario = EARLIER;
+  await page.goto(`${url}/extensions/codex_viewer?codex=agora@1.2.0&explain=1`);
+
+  await expect(unreadable(page)).toHaveText('The text of this codex could not be read.');
+  await expect(explain(page)).toBeDisabled();
+  expect(await prompts(page)).toHaveLength(0);
+
+  // Picking it again reads it again, once the registry answers.
+  await serveRegistry(page);
+  await page.locator('.codex-item').first().click();
+  await expect(lines(page)).toContainText('1.2.0', { timeout: 30000 });
+  await expect(explain(page)).toBeEnabled();
+  await expect(unreadable(page)).toHaveCount(0);
 });

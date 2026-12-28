@@ -111,5 +111,6 @@
   "mark_fixed": "固定",
   "mark_extension": "扩展",
   "mark_overridable": "可覆盖",
-  "ai_answers_can_be_wrong": "回答由人工智能撰写，可能有误。"
+  "ai_answers_can_be_wrong": "回答由人工智能撰写，可能有误。",
+  "text_unreadable": "无法读取此法典的文本。"
 }
