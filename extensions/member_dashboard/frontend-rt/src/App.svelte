@@ -1014,8 +1014,16 @@
 							{/if}
 						</div>
 						<div
-							class="flex justify-end border-t border-gray-200 px-6 py-4 dark:border-gray-700"
+							class="flex justify-end gap-2 border-t border-gray-200 px-6 py-4 dark:border-gray-700"
 						>
+							{#if paymentInfo?.test_money}
+								<Button
+									tone="primary"
+									size="sm"
+									onclick={() => ctx?.navigate(`/pay?invoice=${encodeURIComponent(String(paymentInfo?.invoice_id))}`)}
+									>{t('invoice_pay_test_money')}</Button
+								>
+							{/if}
 							<Button
 								tone="secondary"
 								size="sm"

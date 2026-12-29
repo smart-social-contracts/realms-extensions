@@ -1,6 +1,6 @@
 {
   "name": "member_dashboard",
-  "version": "1.4.2",
+  "version": "1.5.0",
   "description": "All about your membership to this realm in one place.",
   "author": "Smart Social Contracts",
   "system": true,
@@ -8,7 +8,8 @@
   "sdk_version": "1",
   "capabilities": [
     "navigate",
-    "notify"
+    "notify",
+    "modal"
   ],
   "operations": [
     "me",

@@ -37,6 +37,7 @@
   "invoices_empty_title": "Nothing to pay",
   "invoices_empty_body": "You have no invoices right now.",
   "refresh": "Refresh",
+  "invoice_pay_test_money": "Pay with test money",
   "invoice_paid_title": "All good",
   "notice_close": "Close",
   "invoice_unnamed": "invoice",

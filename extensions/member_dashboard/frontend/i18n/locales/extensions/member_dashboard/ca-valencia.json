@@ -37,6 +37,7 @@
   "invoices_empty_title": "Res a pagar",
   "invoices_empty_body": "No tens factures ara.",
   "refresh": "Actualitzar",
+  "invoice_pay_test_money": "Pagar amb diners de prova",
   "invoice_paid_title": "Tot correcte",
   "notice_close": "Tancar",
   "invoice_unnamed": "factura",
