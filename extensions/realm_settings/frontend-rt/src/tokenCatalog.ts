@@ -29,7 +29,7 @@ export interface SharedTokenOption {
 	ledger: string;
 	indexer?: string;
 	monetary: boolean;
-	/** False where the realm's host offers it no longer. */
+	/** False where the realm does not offer it. */
 	available: boolean;
 }
 
@@ -83,7 +83,7 @@ export function tokenChoiceOf(options: SharedTokenOption[], ledger: string, publ
 	return options.find((token) => (id ? token.ledger === id : token.symbol.toUpperCase() === symbol))?.id ?? CUSTOM_TOKEN_ID;
 }
 
-/** Whether a catalog token can be chosen: not one the realm's host marks unavailable, nor real money where the realm
+/** Whether a catalog token can be chosen: not one the realm does not offer, nor real money where the realm
  * disables it. A custom ledger (no option) always can. */
 export function isTokenChoiceSelectable(token: SharedTokenOption | undefined, monetaryDisabled: boolean): boolean {
 	return !token || (token.available && !(token.monetary && monetaryDisabled));
