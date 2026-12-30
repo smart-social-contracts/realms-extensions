@@ -3,7 +3,7 @@
 The first-party extensions of [Realms GOS](https://github.com/smart-social-contracts/realms-gos):
 37 packages in [`extensions/`](extensions), one folder each. An extension adds features to a realm,
 a UI, and optionally Python functions that run in the realm's sandbox. It acts only through the
-realm's operations, under the realm's Cedar policies.
+realm's operations, under the realm's permission checks.
 
 ```text
 extensions/<id>/
