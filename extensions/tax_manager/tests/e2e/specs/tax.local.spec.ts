@@ -14,12 +14,13 @@ const REVENUE = `E2E revenue tax ${RUN}`;
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => {
-  // Invoices are billed in the realm's accounting currency, so the realm needs a token. Nothing here pays one, so
-  // any principal does for its ledger.
-  realmCall('token_register', { symbol: 'E2E', ledger: 'aaaaa-aa', decimals: 2, fee: 10 });
-  realmCall('realm_configure_tokens', { accounting_currency: 'E2E' });
   setRootPolicy(1, 1);
   makeOneYesDecideAtOnce();
+  // Invoices are billed in the realm's accounting currency, so the realm needs a token. Nothing here pays one, so
+  // any principal does for its ledger.
+  // In this order: configuring the currency gives its token the decimals of the ledger setup was given (8).
+  realmCall('realm_configure_tokens', { accounting_currency: 'E2E' });
+  realmCall('token_register', { symbol: 'E2E', ledger: 'aaaaa-aa', decimals: 2, fee: 10 });
 });
 
 test('an admin drafts a policy and adopts it', async ({ page }, testInfo) => {
@@ -59,7 +60,7 @@ test('an admin drafts a policy and adopts it', async ({ page }, testInfo) => {
 
   const policy = realmCall('tax_policy_view').policy;
   expect(policy.taxes.map((t: { code: string }) => t.code)).toEqual(['residence', 'revenue']);
-  expect(policy.taxes[0]).toMatchObject({ code: 'residence', subject: 'User', amount: 2500 });
+  expect(policy.taxes[0]).toMatchObject({ code: 'residence', subject: 'User', amount: '2500' });
   expect(policy.taxes[1]).toMatchObject({ subject: 'Declaration', rate: 2_000_000 });
 });
 
@@ -121,7 +122,7 @@ test('under a voting root a change takes two votes: draft, then adopt', async ({
     await expect(ext.getByText(/Proposal .* created/)).toBeVisible({ timeout: 120_000 });
     passTheOpenProposal();
     // Nothing is in force yet: the 25.00 stands.
-    expect(realmCall('tax_policy_view').policy.taxes[0].amount).toBe(2500);
+    expect(realmCall('tax_policy_view').policy.taxes[0].amount).toBe('2500');
 
     // The draft is listed, and adopting it is the second vote.
     await page.reload();
@@ -137,7 +138,7 @@ test('under a voting root a change takes two votes: draft, then adopt', async ({
     await page.reload();
     await expect(ext.getByText('30.00 E2E per member').first()).toBeVisible({ timeout: 120_000 });
     await page.screenshot({ path: testInfo.outputPath('08-in-force.png') });
-    expect(realmCall('tax_policy_view').policy.taxes[0].amount).toBe(3000);
+    expect(realmCall('tax_policy_view').policy.taxes[0].amount).toBe('3000');
   } finally {
     setRootPolicy(1, 1);
     await close();
