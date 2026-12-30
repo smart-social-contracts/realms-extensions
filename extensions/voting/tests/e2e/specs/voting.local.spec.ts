@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { openExtension } from '../../../../_shared/testing/e2e/local-realm';
+import { makeOneYesDecideAtOnce, openExtension, setRootPolicy } from '../../../../_shared/testing/e2e/local-realm';
 
-// Checked through the extension's own list, not through realm operations, so the test holds for
-// every realm release the extension supports.
+// Checked through the extension's own list. Only the setup calls the realm: a root of one approval,
+// so that the test's admin is one at once, and one yes decides.
+
+test.beforeAll(() => {
+  setRootPolicy(1, 1);
+  makeOneYesDecideAtOnce();
+});
 
 test('the form refuses a proposal without a title or description', async ({ page }) => {
   const { ext, close } = await openExtension(page, 'voting');
@@ -34,7 +39,7 @@ test('a member submits a proposal, votes yes on it, and it is executed', async (
     await expect(card.getByText(/Yes 0\b/)).toBeVisible({ timeout: 60_000 });
     await card.getByRole('button', { name: 'Yes' }).click();
 
-    // The admin is the realm's only voter, so one yes passes the poll and it is executed at once.
+    // One yes passes the poll, and it is executed at once.
     const done = ext.locator('div').filter({ hasText: title }).filter({ hasText: 'Executed' });
     await expect(done.first()).toBeVisible({ timeout: 60_000 });
     await expect(ext.getByRole('button', { name: 'Yes' })).toHaveCount(0);

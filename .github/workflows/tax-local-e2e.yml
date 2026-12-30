@@ -24,8 +24,8 @@ on:
   workflow_dispatch:
     inputs:
       realms_version:
-        description: 'Realms release to run (a tag, or latest)'
-        default: v0.8.0-rc2
+        description: 'Realms release to run (latest, newest including pre-releases, or a tag)'
+        default: latest
         type: string
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
       - id: release
         uses: ./.github/actions/realm-release
         with:
-          version: ${{ inputs.realms_version || (github.event_name == 'schedule' && 'newest' || 'v0.8.0-rc2') }}
+          version: ${{ inputs.realms_version || (github.event_name == 'schedule' && 'newest' || 'latest') }}
 
   e2e:
     needs: release
@@ -59,7 +59,6 @@ jobs:
         uses: ./.github/actions/local-realm
         with:
           extension: extensions/tax_manager
-          # tax_manager declares capabilities that v0.7.0 (the latest release) cannot load; v0.8.0-rc2 can.
           realms-version: ${{ needs.release.outputs.tag }}
 
       - name: Install the test dependencies

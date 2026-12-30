@@ -22,9 +22,9 @@ let ledger = '';
 let realm = '';
 let invoice = '';
 
-/** What the realm's books say its ROOT fund holds in the token. */
+/** What the realm's books say its ROOT fund holds in the token. A realm's reply writes money as a string of digits. */
 function booked(): number {
-  return realmCall('treasury_view', {}).funds.ROOT?.[SYMBOL] ?? 0;
+  return Number(realmCall('treasury_view', {}).funds.ROOT?.[SYMBOL] ?? 0);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   realmCall('realm_configure_tokens', { accounting_currency: SYMBOL });
   realmCall('token_register', { symbol: SYMBOL, ledger, decimals: 8, fee: FEE });
   const token = realmCall('treasury_view', {}).tokens.find((t: { id: string }) => t.id === SYMBOL);
-  expect(token).toMatchObject({ ledger, fee: FEE, decimals: 8 });
+  expect(token).toMatchObject({ ledger, fee: String(FEE), decimals: 8 });
 
   // The local identity, the realm's founder and a member, is billed and pays on the ledger.
   const billed = realmCall('invoice_create', {
