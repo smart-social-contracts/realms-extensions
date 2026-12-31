@@ -13,7 +13,7 @@ export type Span =
 	| { type: 'strong' | 'em'; spans: Span[] }
 	| { type: 'link'; href: string; spans: Span[] };
 
-/** A chat answer's blocks, in the order the page shows them (llm_chat). */
+/** A chat answer's blocks, in the order the page shows them (member_dashboard's notifications). */
 export type ChatBlock =
 	| { type: 'break' } // a line break (two for a blank line)
 	| { type: 'pre'; text: string } // a ``` fenced block, shown as written

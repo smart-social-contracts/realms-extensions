@@ -107,7 +107,6 @@ The workflow automatically releases:
 - ✅ erd_explorer
 - ✅ justice_litigation
 - ✅ land_registry
-- ✅ llm_chat
 - ✅ market_place
 - ✅ metrics
 - ✅ notifications
