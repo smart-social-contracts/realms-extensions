@@ -59,5 +59,22 @@ class ImportsTheRealmPutsToAVote(unittest.TestCase):
         self.assertNotIn("task_cancel", realm.calls)
 
 
+class TheShortestInterval(unittest.TestCase):
+    def test_a_schedule_runs_every_five_seconds_or_more(self):
+        realm, asked = Realm({"ok": True}), []
+        names = backend(lambda operation, **args: asked.append((operation, args)) or realm(operation, **args))
+        for given, every in ((1, 5), (4, 5), (5, 5), (60, 60)):
+            for change in (lambda **config: names["toggle"](enabled=True, **config), names["update_config"]):
+                change(interval_seconds=given)
+                self.assertEqual(asked[-1], ("task_add_schedule", {"task": "demo_simulator", "repeat_every": every}))
+
+    def test_the_page_names_the_same_minimum(self):
+        shortest = backend(Realm({"ok": True}))["get_status"]()["interval_min"]
+        page = (ENTRY.parents[1] / "frontend-rt" / "src" / "DemoSimulator.svelte").read_text()
+        self.assertEqual(shortest, 5)
+        self.assertIn("Minimum %d seconds." % shortest, page)
+        self.assertIn("min={status?.interval_min ?? %d}" % shortest, page)
+
+
 if __name__ == "__main__":
     unittest.main()
