@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "The realm has emailed as many join links as it may today. Try again tomorrow, or share the link or QR code.",
   "invite_email_epoch_changed": "The realm's Email senders changed while this was being sent. Please try again.",
   "invite_email_unusable": "This invitation can no longer be used. Generate a new one.",
-  "invite_email_failed": "The invitation was not emailed: {error}"
+  "invite_email_failed": "The invitation was not emailed: {error}",
+  "invite_copy_failed": "The link could not be copied. Select it and copy it by hand.",
+  "invite_link_direct": "This realm's address on its portal could not be read, so this link opens the realm directly. Whoever joins there may get a different identity than on the portal."
 }

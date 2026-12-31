@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "El reino ya ha enviado hoy todos los enlaces de invitación que puede. Vuelve a intentarlo mañana, o comparte el enlace o el código QR.",
   "invite_email_epoch_changed": "Los Remitentes de correo del reino cambiaron mientras se enviaba. Vuelve a intentarlo.",
   "invite_email_unusable": "Esta invitación ya no se puede usar. Genera una nueva.",
-  "invite_email_failed": "La invitación no se envió: {error}"
+  "invite_email_failed": "La invitación no se envió: {error}",
+  "invite_copy_failed": "No se pudo copiar el enlace. Selecciónalo y cópialo a mano.",
+  "invite_link_direct": "No se pudo leer la dirección de este realm en su portal, así que este enlace abre el realm directamente. Quien se una ahí puede tener una identidad distinta de la del portal."
 }

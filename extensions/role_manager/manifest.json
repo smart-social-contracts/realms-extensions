@@ -1,6 +1,6 @@
 {
   "name": "role_manager",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "runtime": "in_process",
   "description": "See everyone in your realm, assign roles, grant or revoke permissions, send registration invites, and choose which extensions each person may use.",
   "author": "Smart Social Contracts",
@@ -29,6 +29,7 @@
     "user_get",
     "ops_list",
     "realm_export",
+    "quarter_directory",
     "role_assign",
     "role_revoke",
     "profile_edit",

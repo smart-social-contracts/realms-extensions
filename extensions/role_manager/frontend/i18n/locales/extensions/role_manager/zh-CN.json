@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "领域今天已发送了允许的最大数量的邀请链接。请明天再试，或分享链接或二维码。",
   "invite_email_epoch_changed": "发送期间领域的邮件发送方发生了变更。请重试。",
   "invite_email_unusable": "此邀请已无法使用。请生成一个新的。",
-  "invite_email_failed": "邀请未能发送：{error}"
+  "invite_email_failed": "邀请未能发送：{error}",
+  "invite_copy_failed": "无法复制链接。请选中链接并手动复制。",
+  "invite_link_direct": "无法读取此 realm 在其门户上的地址，因此该链接会直接打开 realm。从那里加入的人，其身份可能与门户上的不同。"
 }

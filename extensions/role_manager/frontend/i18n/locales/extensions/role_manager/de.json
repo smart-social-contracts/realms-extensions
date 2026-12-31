@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "Das Realm hat heute schon so viele Einladungslinks gesendet, wie es darf. Versuche es morgen wieder oder teile den Link oder QR-Code.",
   "invite_email_epoch_changed": "Die E-Mail-Absender des Realms haben sich beim Senden geändert. Bitte versuche es erneut.",
   "invite_email_unusable": "Diese Einladung kann nicht mehr verwendet werden. Erstelle eine neue.",
-  "invite_email_failed": "Die Einladung wurde nicht gesendet: {error}"
+  "invite_email_failed": "Die Einladung wurde nicht gesendet: {error}",
+  "invite_copy_failed": "Der Link konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand.",
+  "invite_link_direct": "Die Adresse dieses Realms auf seinem Portal konnte nicht gelesen werden, daher öffnet dieser Link den Realm direkt. Wer dort beitritt, hat möglicherweise eine andere Identität als auf dem Portal."
 }

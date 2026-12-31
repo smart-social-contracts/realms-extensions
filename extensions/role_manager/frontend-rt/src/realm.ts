@@ -1,7 +1,10 @@
+import { Actor, HttpAgent, type Agent } from '@dfinity/agent';
+
 export type Reply = { ok: boolean; error?: string; [key: string]: any };
 
 const PAGE = 100;
 const MAX_PAGES = 50;
+const REGISTRY_WAIT_MS = 8000;
 const ACCESS_REFUSAL = /^\S+ needs (\S+)$/;
 
 /** Call a realm operation declared in the manifest; never throws. */
@@ -43,4 +46,65 @@ export function refusedPermission(error: string | undefined, fallback: string): 
 	if (!error) return null;
 	if (error === 'sign in first') return fallback;
 	return error.match(ACCESS_REFUSAL)?.[1] ?? null;
+}
+
+export async function recordedAddress(registry: string, realm: string, agent?: Agent): Promise<string> {
+	const { hostname } = window.location;
+	const shouldFetchRootKey = hostname === 'localhost' || hostname.endsWith('.localhost');
+	const actor = Actor.createActor(
+		({ IDL }) =>
+			IDL.Service({
+				get_realm: IDL.Func([IDL.Text], [IDL.Variant({ Ok: IDL.Record({ url: IDL.Text }), Err: IDL.Text })], ['query']),
+			}),
+		{ agent: agent ?? (await HttpAgent.create({ shouldFetchRootKey })), canisterId: registry },
+	);
+	const reply = (await actor.get_realm(realm)) as { Ok?: { url: string }; Err?: string };
+	if (!reply.Ok) throw new Error(reply.Err);
+	return reply.Ok.url;
+}
+
+export function webAddress(url: unknown): string {
+	try {
+		const { protocol, hostname, origin, pathname } = new URL(String(url));
+		const local = hostname === 'localhost' || hostname === '127.0.0.1' || hostname.endsWith('.localhost');
+		return protocol === 'https:' || (protocol === 'http:' && local) ? `${origin}${pathname}`.replace(/\/+$/, '') : '';
+	} catch {
+		return '';
+	}
+}
+
+export type JoinPlace = { address: string; quarter: string; direct: boolean; error?: string };
+
+/** Where an invitation made now is used. The portal is the one the realm's host set, never what frames or links to this page. */
+export async function joinPlace(ctx: any, recorded = recordedAddress, wait = REGISTRY_WAIT_MS): Promise<JoinPlace> {
+	const place = { address: window.location.origin, quarter: '', direct: false };
+	const directory = await call(ctx, false, 'quarter_directory');
+	if (!directory.ok) return { ...place, error: directory.error };
+	const answering = directory.quarters?.[0]?.id;
+	if (answering && answering !== directory.capital) place.quarter = String(answering);
+
+	let address = webAddress((globalThis as any).__CANISTER_IDS?.portal_url);
+	if (/\/r\/[^/]+$/.test(address)) return { ...place, address };
+	address = '';
+	const listed = await call(ctx, false, 'realm_export', { entity: 'Registry', from: 1, count: 1 });
+	const registry = listed.rows?.[0]?.id;
+	if (registry) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const late = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => reject(new Error('no answer in time')), wait);
+		});
+		try {
+			address = webAddress(await Promise.race([recorded(registry, String(directory.capital)), late]));
+		} catch (e) {
+			console.warn(`registry ${registry}:`, e);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+	const portal = !listed.ok || Boolean(registry || place.quarter) || window.self !== window.top;
+	return address ? { ...place, address } : { ...place, direct: portal };
+}
+
+export function inviteLink({ address, quarter }: JoinPlace, code: string): string {
+	return `${address}/join?${new URLSearchParams({ invite: code, ...(quarter && { quarter }) })}`;
 }

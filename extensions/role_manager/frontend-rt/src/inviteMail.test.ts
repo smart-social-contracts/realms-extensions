@@ -13,6 +13,8 @@ import {
 	sendersIdentity,
 	type Call,
 } from './inviteMail.ts';
+import { IDL } from '@dfinity/candid';
+import { inviteLink, joinPlace, recordedAddress, webAddress } from './realm.ts';
 
 const LOCALES = new URL('../../frontend/i18n/locales/extensions/role_manager/', import.meta.url);
 const LANGUAGES = ['en', 'es', 'de', 'fr', 'it', 'zh-CN', 'ca-valencia'];
@@ -140,4 +142,100 @@ test('every language has every string of the invitation email, in words of its o
 	].map((m) => m[1]);
 	assert.ok(used.length >= 10);
 	for (const key of used) assert.ok(english[key], `en.json lacks ${key}`);
+});
+
+const OWN = 'https://4dif7-piaaa-aaaab-ahixq-cai.raw.icp0.io';
+const CAPITAL = 'glxqs-ciaaa-aaaao-bbv2q-cai';
+const REGISTRY = 'ch44j-2iaaa-aaaab-ahbla-cai';
+
+/** A realm page as an extension sees it: in a portal's frame or not, on its capital or another quarter. */
+function seenFrom({ framed = true, registries = [REGISTRY], quarter = CAPITAL, portal = '', refuses = '' } = {}) {
+	const self = {};
+	Object.assign(globalThis, {
+		window: { location: new URL(OWN), self, top: framed ? {} : self },
+		__CANISTER_IDS: portal ? { portal_url: portal } : {},
+	});
+	const read = async (name: string) => {
+		if (name === refuses) return { ok: false, error: `${name} refused` };
+		if (name === 'quarter_directory') return { ok: true, capital: CAPITAL, quarters: [{ id: quarter }, { id: 'other' }] };
+		return { ok: true, rows: registries.map((id) => ({ id })) };
+	};
+	return { read, config: { canisterId: '' } };
+}
+
+test("the link is on the portal the realm's registry records, whichever the environment", async () => {
+	for (const portal of ['https://gos.earth', 'https://staging.gos.earth', 'https://demo.gos.earth', 'http://abc-cai.localhost:8000']) {
+		const asked: string[][] = [];
+		const place = await joinPlace(seenFrom(), async (...of) => (asked.push(of), `${portal}/r/agora`));
+		assert.equal(inviteLink(place, 'AB12-CD34'), `${portal}/r/agora/join?invite=AB12-CD34`);
+		assert.equal(place.direct, false);
+		assert.deepEqual(asked, [[REGISTRY, CAPITAL]]);
+	}
+});
+
+test("a portal_url in the realm's own files needs no registry, on any quarter", async () => {
+	const asked: string[] = [];
+	const recorded = async (registry: string) => (asked.push(registry), 'https://demo.gos.earth/r/listed');
+	const place = await joinPlace(seenFrom({ portal: 'https://demo.gos.earth/r/agora/', quarter: 'q2' }), recorded);
+	assert.equal(inviteLink(place, 'A'), 'https://demo.gos.earth/r/agora/join?invite=A&quarter=q2');
+	assert.deepEqual(asked, []);
+	for (const portal of [`${OWN}/`, 'https://demo.gos.earth']) {
+		assert.equal((await joinPlace(seenFrom({ portal }), recorded)).address, 'https://demo.gos.earth/r/listed');
+	}
+	assert.deepEqual(asked, [REGISTRY, REGISTRY]);
+});
+
+test("the link says that it opens the realm directly when the portal's address is not known", async () => {
+	const down = async () => { throw new Error('IC0503'); };
+	const direct = { address: OWN, quarter: '', direct: true };
+	assert.deepEqual(await joinPlace(seenFrom(), down), direct);
+	assert.deepEqual(await joinPlace(seenFrom({ framed: false }), down), direct);
+	assert.deepEqual(await joinPlace(seenFrom(), async () => ''), direct);
+	assert.deepEqual(await joinPlace(seenFrom(), () => new Promise<string>(() => {}), 5), direct);
+	assert.deepEqual(await joinPlace(seenFrom({ registries: [] }), assert.fail), direct);
+	assert.deepEqual(await joinPlace(seenFrom({ refuses: 'realm_export' }), assert.fail), direct);
+	assert.deepEqual(await joinPlace(seenFrom({ framed: false, refuses: 'realm_export' }), assert.fail), direct);
+	assert.deepEqual(await joinPlace(seenFrom({ framed: false, registries: [], quarter: 'q2' }), assert.fail), { ...direct, quarter: 'q2' });
+	assert.deepEqual(await joinPlace(seenFrom({ framed: false, registries: [] }), assert.fail), { ...direct, direct: false });
+});
+
+test('only the first registry, the one the host named, is asked', async () => {
+	const asked: string[] = [];
+	const place = await joinPlace(seenFrom({ registries: [REGISTRY, 'another'] }), async (id) => { asked.push(id); throw new Error('down'); });
+	assert.deepEqual([asked, place.address], [[REGISTRY], OWN]);
+});
+
+test('no place, and so no invitation, when the quarter that would make it is not known', async () => {
+	assert.equal((await joinPlace(seenFrom({ refuses: 'quarter_directory' }), assert.fail)).error, 'quarter_directory refused');
+});
+
+test('only an address a browser opens safely is taken', () => {
+	for (const url of ['javascript:alert(1)', 'http://gos.earth/r/agora', 'gos.earth/r/agora', '', null, undefined]) assert.equal(webAddress(url), '');
+	assert.equal(webAddress('https://gos.earth/r/agora?x=1#y'), 'https://gos.earth/r/agora');
+});
+
+test("the registry's record is read by the realm's id", async () => {
+	seenFrom();
+	const Reply = IDL.Variant({ Ok: IDL.Record({ id: IDL.Text, url: IDL.Text, users_count: IDL.Nat64 }), Err: IDL.Text });
+	const agent = (reply: unknown, seen: unknown[] = []) => ({
+		seen,
+		query: async (canister: unknown, { methodName, arg }: any) => {
+			seen.push(String(canister), methodName, IDL.decode([IDL.Text], arg)[0]);
+			return { status: 'replied', reply: { arg: IDL.encode([Reply], [reply]) }, httpDetails: {} };
+		},
+	}) as any;
+	const listed = agent({ Ok: { id: CAPITAL, url: 'https://gos.earth/r/agora', users_count: 1n } });
+	assert.equal(await recordedAddress(REGISTRY, CAPITAL, listed), 'https://gos.earth/r/agora');
+	assert.deepEqual(listed.seen, [REGISTRY, 'get_realm', CAPITAL]);
+	await assert.rejects(recordedAddress(REGISTRY, CAPITAL, agent({ Err: 'not found' })), /not found/);
+});
+
+test('the screen finds the place before it makes the code, which is shown only once', () => {
+	const screen = readFileSync(new URL('./InvitationManager.svelte', import.meta.url), 'utf8');
+	const steps = ['await joinPlace(ctx)', 'if (place.error)', "'invite_create'", 'inviteLink(place, code)', 'linkIsDirect = place.direct', '{#if linkIsDirect}'].map((step) => screen.indexOf(step));
+	assert.ok(steps[0] > 0 && steps.every((at, i) => i === 0 || at > steps[i - 1]), String(steps));
+	assert.doesNotMatch(screen, /location\.origin/);
+	for (const language of LANGUAGES) for (const key of ['invite_copy_failed', 'invite_link_direct']) assert.ok(words(language)[key], `${language}: ${key}`);
+	const { operations } = JSON.parse(readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'));
+	for (const name of ['realm_export', 'quarter_directory']) assert.ok(operations.includes(name), name);
 });
