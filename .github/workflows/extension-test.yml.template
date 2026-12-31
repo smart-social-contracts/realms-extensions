@@ -23,30 +23,33 @@ on:
       - 'extensions/{EXTENSION_NAME}/**'
       - '.github/workflows/{EXTENSION_NAME}-test.yml'
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
       with:
         python-version: '3.11'
         
     - name: Install pipx
       run: |
-        python -m pip install --upgrade pip
-        python -m pip install pipx
+        python -m pip install pip==26.3.1
+        python -m pip install pipx==1.21.8
         python -m pipx ensurepath
         
     - name: Install dependencies
       run: |
         cd extensions/{EXTENSION_NAME}
         pip install -r requirements.txt
-        pip install black isort flake8
+        pip install black==26.12.0 isort==9.0.2 flake8==7.5.0
         
     - name: Run linters
       run: |
@@ -66,7 +69,7 @@ jobs:
         
     - name: Upload test logs
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: {EXTENSION_NAME}-test-logs
         path: extensions/{EXTENSION_NAME}/test-logs/
