@@ -8,6 +8,7 @@
     "test": "node --experimental-strip-types --test src/inviteMail.test.ts src/inviteExpiry.test.ts src/whom.test.ts"
   },
   "dependencies": {
+    "@dfinity/agent": "^3.4.3",
     "@dfinity/vetkeys": "^0.4.0",
     "qrcode-generator": "^2.0.4"
   },

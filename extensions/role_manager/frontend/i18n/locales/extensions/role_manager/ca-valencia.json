@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "El regne ja ha enviat hui tots els enllaços d'invitació que pot. Torna-ho a provar demà, o compartix l'enllaç o el codi QR.",
   "invite_email_epoch_changed": "Els Remitents de correu del regne han canviat mentre s'enviava. Torna-ho a provar.",
   "invite_email_unusable": "Esta invitació ja no es pot usar. Genera'n una de nova.",
-  "invite_email_failed": "La invitació no s'ha enviat: {error}"
+  "invite_email_failed": "La invitació no s'ha enviat: {error}",
+  "invite_copy_failed": "No s'ha pogut copiar l'enllaç. Selecciona'l i copia'l a mà.",
+  "invite_link_direct": "No s'ha pogut llegir l'adreça d'este realm en el seu portal, així que este enllaç obri el realm directament. Qui s'unisca per ací pot tindre una identitat diferent de la del portal."
 }

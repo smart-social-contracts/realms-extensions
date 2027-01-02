@@ -4,7 +4,7 @@
 		isNarrowViewport,
 		subscribeNarrowViewport,
 	} from '../../../_shared/frontend/mobile-chrome';
-	import { call, readPages, refusedPermission } from './realm';
+	import { call, inviteLink, joinPlace, readPages, refusedPermission } from './realm';
 	import { emailInvitation, normalizeAddress, refusalKey } from './inviteMail';
 	import { EXPIRY_HINT, expiresIn } from './inviteExpiry';
 	import { loadExtensionI18n, t } from './lib/i18n';
@@ -47,6 +47,8 @@
 	// The invitation just generated: its code is known only now, so only it can be emailed.
 	let generatedInvite: { id: string; code: string } | null = $state(null);
 	let linkCopied = $state(false);
+	let linkIsDirect = $state(false);
+	let linkText: HTMLElement | undefined = $state();
 	let qrSvg: string | null = $state(null);
 	const qrDataUrl = $derived(
 		qrSvg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}` : null
@@ -90,6 +92,11 @@
 				addToast(EXPIRY_HINT, 'error');
 				return;
 			}
+			const place = await joinPlace(ctx);
+			if (place.error) {
+				addToast(`Could not create the invitation: ${place.error}`, 'error');
+				return;
+			}
 			const reply = await call(ctx, true, 'invite_create', {
 				profile,
 				max_uses: Math.max(1, Math.trunc(Number(maxUses)) || 1),
@@ -101,7 +108,8 @@
 				return;
 			}
 
-			const link = `${window.location.origin}/join?invite=${encodeURIComponent(code)}`;
+			const link = inviteLink(place, code);
+			linkIsDirect = place.direct;
 			generatedLink = link;
 			generatedInvite = { id: String(reply.invite.id), code };
 			qrSvg = generateQrSvg(link);
@@ -114,7 +122,16 @@
 
 	async function copyLink() {
 		if (!generatedLink) return;
-		await navigator.clipboard.writeText(generatedLink);
+		try {
+			await navigator.clipboard.writeText(generatedLink);
+		} catch (e) {
+			console.warn('clipboard:', e);
+			if (linkText) window.getSelection()?.selectAllChildren(linkText);
+			if (!document.execCommand('copy')) {
+				addToast(t('invite_copy_failed'), 'error');
+				return;
+			}
+		}
 		linkCopied = true;
 		addToast('Link copied to clipboard');
 		setTimeout(() => { linkCopied = false; }, 3000);
@@ -339,9 +356,7 @@
 					<span class="text-blue-800 font-medium text-sm">Invitation Link</span>
 				</div>
 				<div class="flex items-center gap-2">
-					<code class="flex-1 bg-white border border-blue-200 rounded px-3 py-2 text-sm font-mono break-all select-all">
-						{generatedLink}
-					</code>
+					<code bind:this={linkText} class="flex-1 bg-white border border-blue-200 rounded px-3 py-2 text-sm font-mono break-all select-all">{generatedLink}</code>
 					<button
 						onclick={copyLink}
 						class={cn(
@@ -357,6 +372,11 @@
 			<p class="mt-2 text-sm text-amber-700 font-medium">
 				⚠ Copy this link now — it cannot be retrieved later.
 			</p>
+			{#if linkIsDirect}
+				{#key i18nTick}
+					<p class="mt-1 text-sm text-red-600" data-testid="invite-link-direct">{t('invite_link_direct')}</p>
+				{/key}
+			{/if}
 
 			{#if qrSvg}
 				<div class="mt-4 pt-4 border-t border-blue-200">

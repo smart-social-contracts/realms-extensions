@@ -11,5 +11,7 @@
   "invite_email_daily_cap": "Le royaume a envoyé aujourd'hui autant de liens d'invitation qu'il le peut. Réessayez demain, ou partagez le lien ou le code QR.",
   "invite_email_epoch_changed": "Les Expéditeurs d'e-mails du royaume ont changé pendant l'envoi. Veuillez réessayer.",
   "invite_email_unusable": "Cette invitation ne peut plus être utilisée. Générez-en une nouvelle.",
-  "invite_email_failed": "L'invitation n'a pas été envoyée : {error}"
+  "invite_email_failed": "L'invitation n'a pas été envoyée : {error}",
+  "invite_copy_failed": "Le lien n'a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
+  "invite_link_direct": "L'adresse de ce realm sur son portail n'a pas pu être lue : ce lien ouvre donc le realm directement. La personne qui le rejoint ainsi peut avoir une identité différente de celle du portail."
 }
