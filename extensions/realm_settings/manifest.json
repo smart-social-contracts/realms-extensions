@@ -1,6 +1,6 @@
 {
   "name": "realm_settings",
-  "version": "1.17.0",
+  "version": "1.18.0-rc.2",
   "operations": [
     "appoint",
     "department_create",
