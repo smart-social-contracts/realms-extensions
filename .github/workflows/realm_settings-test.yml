@@ -6,12 +6,14 @@ on:
     paths:
       - 'extensions/realm_settings/**'
       - 'extensions/_shared/frontend/**'
+      - 'extensions/_shared/frontend-rt/**'
       - '.github/workflows/realm_settings-test.yml'
   pull_request:
     branches: [ main, develop, feat/layered-codex ]
     paths:
       - 'extensions/realm_settings/**'
       - 'extensions/_shared/frontend/**'
+      - 'extensions/_shared/frontend-rt/**'
       - '.github/workflows/realm_settings-test.yml'
 
 jobs:

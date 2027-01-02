@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { description as extensionDescription } from '../../manifest.json';
 	import AccessDenied from '../../../_shared/frontend-rt/AccessDenied.svelte';
+	import TokenLinks, { placesOf, type TokenPlaces } from '../../../_shared/frontend-rt/TokenLinks.svelte';
 	import { moneyArg, toBaseUnits, units, type Amount } from '../../../_shared/frontend/units';
 	import { formatAmount, recipientText, transferOutcome, type Outcome } from './vault';
 	import { askToConfirm, NOT_SHOWN } from '../../../_shared/frontend/confirm';
@@ -17,8 +18,7 @@
 	type TabId = 'activity' | 'send' | 'lookup' | 'admin';
 
 	interface TokenInfo {
-		ledger: string;
-		indexer: string;
+		places: TokenPlaces;
 		decimals: number;
 		symbol: string;
 		name: string;
@@ -152,7 +152,7 @@
 
 	function tokenInfo(symbol: string): TokenInfo {
 		return (
-			ledgerCanisters[symbol] ?? { ledger: '', indexer: '', decimals: 8, symbol, name: symbol, fee: 0 }
+			ledgerCanisters[symbol] ?? { places: {}, decimals: 8, symbol, name: symbol, fee: 0 }
 		);
 	}
 
@@ -413,8 +413,7 @@
 				if (!symbol) continue;
 				const decimals = Number(t?.decimals);
 				canisters[symbol] = {
-					ledger: String(t?.ledger ?? ''),
-					indexer: String(t?.indexer ?? ''),
+					places: placesOf(String(t?.ledger ?? ''), treasury.tokens, catalog.tokens),
 					decimals: Number.isInteger(decimals) && decimals >= 0 ? decimals : 8,
 					symbol,
 					name: names[symbol] || symbol,
@@ -690,6 +689,7 @@
 								{info.symbol}
 							</div>
 							<div class={cn('text-xs text-indigo-600/70 dark:text-indigo-400/70')}>{info.name}</div>
+							<TokenLinks places={info.places} />
 						</div>
 						<div class={cn('flex items-center gap-4')}>
 							<div
@@ -771,32 +771,6 @@
 					<div class={cn('text-gray-500 dark:text-gray-400')}>Decimals: {info.decimals}</div>
 					<div class={cn('text-gray-500 dark:text-gray-400')}>
 						Transfer fee: {formatWithSymbol(info.fee, info.decimals, info.symbol)}
-					</div>
-					<div class={cn('flex flex-wrap items-center gap-2')}>
-						<span class={cn('text-gray-500 dark:text-gray-400')}>Ledger:</span>
-						<button
-							type="button"
-							onclick={() => copyToClipboard(info.ledger)}
-							class={cn('font-mono text-indigo-600 dark:text-indigo-400 hover:underline')}
-						>
-							{info.ledger || '—'}
-						</button>
-						{#if copiedText === info.ledger}
-							<span class={cn('text-green-600 dark:text-green-400')}>Copied!</span>
-						{/if}
-					</div>
-					<div class={cn('flex flex-wrap items-center gap-2')}>
-						<span class={cn('text-gray-500 dark:text-gray-400')}>Indexer:</span>
-						<button
-							type="button"
-							onclick={() => copyToClipboard(info.indexer)}
-							class={cn('font-mono text-indigo-600 dark:text-indigo-400 hover:underline')}
-						>
-							{info.indexer || '—'}
-						</button>
-						{#if copiedText === info.indexer}
-							<span class={cn('text-green-600 dark:text-green-400')}>Copied!</span>
-						{/if}
 					</div>
 				</div>
 			{/each}

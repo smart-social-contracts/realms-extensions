@@ -12,6 +12,8 @@ export const CUSTOM_TOKEN_ID = 'custom';
 export interface SharedTokenCatalogEntry {
 	ledger: string;
 	indexer?: string;
+	/** The token's own website. */
+	page?: string;
 	decimals?: number;
 	name?: string;
 	symbol?: string;
@@ -28,6 +30,8 @@ export interface SharedTokenOption {
 	decimals: number;
 	ledger: string;
 	indexer?: string;
+	/** The token's own website. */
+	page?: string;
 	monetary: boolean;
 	/** False where the realm does not offer it. */
 	available: boolean;
@@ -76,6 +80,7 @@ export function sharedTokenOptions(
 			decimals: entry.decimals ?? 8,
 			ledger,
 			indexer: String(entry.indexer || '').trim() || undefined,
+			page: entry.page,
 			monetary: entry.monetary ?? !NON_MONETARY.has(symbol.toUpperCase()),
 			available: entry.available !== false,
 			inactive: registered.some((token) => token.id === symbol && token.active === false)
