@@ -84,13 +84,16 @@ export function sharedTokenOptions(
 	return out;
 }
 
-/** The card of the token a realm has: by its ledger, or by `publicSymbol` for a reader the realm does not show the
- * ledger. '' while it has none, so that no choice looks made. */
-export function tokenChoiceOf(options: SharedTokenOption[], ledger: string, publicSymbol = ''): string {
+/** The card of the token a realm has: the one with its ledger and its symbol, as two symbols may share a ledger. A reader
+ * the realm does not show the ledger (`full` false) sees it by the symbol. '' while it has none, so that no choice looks
+ * made. */
+export function tokenChoiceOf(options: SharedTokenOption[], ledger: string, currency = '', full = false): string {
 	const id = ledger.trim();
-	const symbol = publicSymbol.trim().toUpperCase();
-	if (!id && !symbol) return '';
-	return options.find((token) => (id ? token.ledger === id : token.symbol.toUpperCase() === symbol))?.id ?? CUSTOM_TOKEN_ID;
+	const symbol = currency.trim().toUpperCase();
+	if (!id && (full || !symbol)) return '';
+	const same = (token: SharedTokenOption) =>
+		(!id || token.ledger === id) && (!symbol || token.symbol.toUpperCase() === symbol);
+	return options.find(same)?.id ?? CUSTOM_TOKEN_ID;
 }
 
 /** Whether a catalog token can be chosen: not one the realm does not offer or deactivated, nor real money where the

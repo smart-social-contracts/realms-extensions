@@ -314,7 +314,7 @@
 
 			tokenOptions = sharedTokenOptions(catalog.ok ? catalog.tokens : null, registered);
 			if (!tokenOptions.length) tokenOptions = sharedTokenOptions(realm.shared_tokens_json, registered);
-			tokenChoice = tokenChoiceOf(tokenOptions, realmSettingsTokenCanisterId, full ? '' : realmSettingsCurrency);
+			tokenChoice = tokenChoiceOf(tokenOptions, realmSettingsTokenCanisterId, realmSettingsCurrency, full);
 
 			const info = snapshotRealmInfo();
 			const flag = realm.test_flags?.test_mode_disable_monetary_tokens;
