@@ -17,10 +17,9 @@ test.beforeAll(() => {
   setRootPolicy(1, 1);
   makeOneYesDecideAtOnce();
   // Invoices are billed in the realm's accounting currency, so the realm needs a token. Nothing here pays one, so
-  // any principal does for its ledger.
-  // In this order: configuring the currency gives its token the decimals of the ledger setup was given (8).
-  realmCall('realm_configure_tokens', { accounting_currency: 'E2E' });
+  // any principal does for its ledger, and the realm, which would ask its ledger for the fee, names none.
   realmCall('token_register', { symbol: 'E2E', ledger: 'aaaaa-aa', decimals: 2, fee: 10 });
+  realmCall('realm_configure_tokens', { accounting_currency: 'E2E', accounting_currency_decimals: 2, token_canister_id: '' });
 });
 
 test('an admin drafts a policy and adopts it', async ({ page }, testInfo) => {

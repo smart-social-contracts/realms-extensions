@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { isTokenChoiceSelectable, resolveDisableMonetaryTokens, sharedTokenOptions, tokenChoiceOf } from './tokenCatalog.ts';
+import {
+	currencyLacks,
+	isTokenChoiceSelectable,
+	ledgerBeside,
+	resolveDisableMonetaryTokens,
+	sharedTokenOptions,
+	tokenChoiceOf,
+	tokenKeys,
+} from './tokenCatalog.ts';
 
 const CATALOG = [
 	{ symbol: 'ckBTC', ledger: 'bbbbb-bb', monetary: true, available: false },
@@ -36,9 +44,47 @@ test('a reader who is not shown the ledger sees the token by its symbol', () => 
 	assert.equal(tokenChoiceOf([btc, usdc, play], 'zzzzz-zz', 'TEST'), 'custom', 'a ledger shown counts more');
 });
 
+test('a symbol of the realm\'s own on a listed token\'s ledger is a custom token', () => {
+	assert.equal(tokenChoiceOf([btc, usdc, play], 'ttttt-tt', 'MINE', true), 'custom');
+	assert.equal(tokenChoiceOf([btc, usdc, play], 'ttttt-tt', 'TEST', true), 'TEST');
+	assert.equal(tokenChoiceOf([btc, usdc, play], '', 'TEST', true), '', 'a currency without a ledger is no listed token');
+});
+
 test('a realm that does not say disables real money on the test sites only', () => {
 	assert.deepEqual(['staging', 'demo', 'test', 'ic', null].map((n) => resolveDisableMonetaryTokens(undefined, n)), [true, true, true, false, false]);
 	assert.equal(resolveDisableMonetaryTokens(false, 'demo'), false);
+});
+
+test('a token the realm deactivated is marked and cannot be chosen', () => {
+	const options = sharedTokenOptions(CATALOG, [{ id: 'TEST', active: false }, { id: 'ckUSDC', active: true }, { id: 'ckBTC' }]);
+	assert.deepEqual(options.map((token) => token.inactive), [false, false, true]);
+	assert.deepEqual(options.map((token) => isTokenChoiceSelectable(token, false)), [false, true, false]);
+});
+
+const OWN = { symbol: 'MINE', ledger: 'mmmmm-mm' };
+
+test('another symbol asks for its ledger, and the realm\'s own symbol brings its ledger back', () => {
+	assert.equal(ledgerBeside('MIN', OWN.ledger, OWN), '');
+	assert.equal(ledgerBeside('NEW', 'nnnnn-nn', OWN), 'nnnnn-nn');
+	assert.equal(ledgerBeside('MINE', '', OWN), OWN.ledger);
+	assert.equal(ledgerBeside('MINE', 'nnnnn-nn', OWN), 'nnnnn-nn');
+	assert.equal(currencyLacks({ symbol: 'NEW', ledger: '' }, OWN), 'ledger');
+	assert.equal(currencyLacks({ symbol: 'NEW', ledger: OWN.ledger }, OWN), null, 'two symbols may share a ledger');
+	assert.equal(currencyLacks({ symbol: '', ledger: '' }, OWN), 'symbol');
+	assert.equal(currencyLacks(OWN, OWN), null);
+});
+
+test('a realm whose currency has no ledger may rename or clear it', () => {
+	const own = { symbol: 'POINTS', ledger: '' };
+	assert.deepEqual(['MARKS', ''].map((symbol) => currencyLacks({ symbol, ledger: '' }, own)), [null, null]);
+	assert.equal(currencyLacks({ symbol: '', ledger: 'nnnnn-nn' }, own), 'symbol');
+});
+
+test('only changed token settings are sent, a new symbol with the ledger it is paid on', () => {
+	assert.deepEqual(tokenKeys(['nft_canister_id'], OWN.ledger), ['nft_canister_id']);
+	assert.deepEqual(tokenKeys(['accounting_currency'], OWN.ledger), ['accounting_currency', 'token_canister_id']);
+	assert.deepEqual(tokenKeys(['accounting_currency', 'token_canister_id'], 'n'), ['accounting_currency', 'token_canister_id']);
+	assert.deepEqual(tokenKeys(['accounting_currency'], ''), ['accounting_currency'], 'a ledger the reader is not shown is not sent as none');
 });
 
 test('the picker keeps test money, real money and the realm\'s own token apart, and warns', () => {

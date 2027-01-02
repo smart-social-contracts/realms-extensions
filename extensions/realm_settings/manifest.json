@@ -1,6 +1,6 @@
 {
   "name": "realm_settings",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "operations": [
     "appoint",
     "department_create",
@@ -28,7 +28,8 @@
     "scale_status",
     "setup_launch",
     "setup_state",
-    "token_catalog"
+    "token_catalog",
+    "treasury_view"
   ],
   "description": "Change your realm's name, welcome message, and branding; control who can join; set voting rules and currency; and launch the realm.",
   "author": "Realms Team",

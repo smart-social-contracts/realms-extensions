@@ -17,8 +17,11 @@
 	import { isValidHexColor, snapshotEquals } from '../../../_shared/frontend/branding';
 	import {
 		CUSTOM_TOKEN_ID,
+		currencyLacks,
 		isTokenChoiceSelectable,
+		ledgerBeside,
 		tokenChoiceOf,
+		tokenKeys,
 		resolveDisableMonetaryTokens,
 		sharedTokenOptions,
 		type SharedTokenOption,
@@ -82,6 +85,11 @@
 	let governancePolicyLabel = $state('1/1');
 	let governanceGovernedBy = $state('root');
 	let savedSnapshot: Record<string, unknown> | null = $state(null);
+	const ownCurrency = $derived({
+		symbol: String(savedSnapshot?.accounting_currency ?? ''),
+		ledger: String(savedSnapshot?.token_canister_id ?? ''),
+		decimals: Number(savedSnapshot?.accounting_currency_decimals ?? 8),
+	});
 	let showPublicPreviewLink = $state(false);
 
 	type SettingsTab = 'general' | 'governance' | 'treasury' | 'infrastructure' | 'notifications' | 'advanced';
@@ -210,7 +218,7 @@
 		savedSnapshot = currentSettingsSnapshot();
 	}
 
-	/** One change per operation whose settings differ from the saved ones; the token group goes whole. */
+	/** One change per operation whose settings differ from the saved ones. */
 	function buildChanges(): Change[] {
 		const next = currentSettingsSnapshot();
 		const prev = savedSnapshot || {};
@@ -221,7 +229,7 @@
 				(key) => !snapshotEquals(prev[key], next[key]) && !(key === 'timezone' && next[key] === ''),
 			);
 			if (!dirty.length) continue;
-			const sent = op === 'realm_configure_tokens' ? keys : dirty;
+			const sent = op === 'realm_configure_tokens' ? tokenKeys(dirty, String(next.token_canister_id)) : dirty;
 			changes.push({ op, args: Object.fromEntries(sent.map((key) => [key, next[key]])) });
 		}
 		return changes;
@@ -277,10 +285,12 @@
 		settingsLoading = true;
 		settingsError = '';
 		try {
-			const [{ realm, full }, catalog] = await Promise.all([
+			const [{ realm, full }, catalog, treasury] = await Promise.all([
 				loadRealmRow(call),
 				call(false, 'token_catalog'),
+				call(false, 'treasury_view', { count: 1 }),
 			]);
+			const registered = treasury.ok && Array.isArray(treasury.tokens) ? treasury.tokens : [];
 			realmSettingsName = realm.name || '';
 			realmSettingsManifesto = realm.manifesto || '';
 			realmSettingsWelcome = realm.welcome_message || '';
@@ -302,9 +312,9 @@
 			realmSettingsTokenCanisterId = realm.token_canister_id || '';
 			realmSettingsNftCanisterId = realm.nft_canister_id || '';
 
-			tokenOptions = sharedTokenOptions(catalog.ok ? catalog.tokens : null);
-			if (!tokenOptions.length) tokenOptions = sharedTokenOptions(realm.shared_tokens_json);
-			tokenChoice = tokenChoiceOf(tokenOptions, realmSettingsTokenCanisterId, full ? '' : realmSettingsCurrency);
+			tokenOptions = sharedTokenOptions(catalog.ok ? catalog.tokens : null, registered);
+			if (!tokenOptions.length) tokenOptions = sharedTokenOptions(realm.shared_tokens_json, registered);
+			tokenChoice = tokenChoiceOf(tokenOptions, realmSettingsTokenCanisterId, realmSettingsCurrency, full);
 
 			const info = snapshotRealmInfo();
 			const flag = realm.test_flags?.test_mode_disable_monetary_tokens;
@@ -339,16 +349,23 @@
 		const option = tokenOptions.find((item) => item.id === id);
 		if (!isTokenChoiceSelectable(option, monetaryTokensDisabled)) return;
 		tokenChoice = id;
-		if (!option) return;
-		realmSettingsTokenCanisterId = option.ledger;
-		realmSettingsCurrency = option.symbol;
-		realmSettingsCurrencyDecimals = option.decimals;
+		// The custom token is the one the realm has, or a new one, whose symbol and ledger are still to be entered.
+		const custom = tokenChoiceOf(tokenOptions, ownCurrency.ledger, ownCurrency.symbol) === CUSTOM_TOKEN_ID;
+		const token = option ?? { decimals: 8, ...(custom ? ownCurrency : { symbol: '', ledger: '' }) };
+		realmSettingsTokenCanisterId = token.ledger;
+		realmSettingsCurrency = token.symbol;
+		realmSettingsCurrencyDecimals = token.decimals;
 	}
 
 	// Typing a ledger of one's own turns a catalog choice, or none, into a custom token.
 	function onLedgerInput() {
 		const chosen = tokenOptions.find((item) => item.id === tokenChoice);
 		if (chosen?.ledger !== realmSettingsTokenCanisterId.trim()) tokenChoice = CUSTOM_TOKEN_ID;
+	}
+
+	function onSymbolInput() {
+		const ledger = realmSettingsTokenCanisterId.trim();
+		realmSettingsTokenCanisterId = ledgerBeside(realmSettingsCurrency.trim(), ledger, ownCurrency);
 	}
 
 	const ledgerLocked = $derived(
@@ -458,11 +475,10 @@
 			Number(realmSettingsCurrencyDecimals) >= 0 &&
 			Number(realmSettingsCurrencyDecimals) <= 18,
 	);
-	let tokensValid = $derived(
-		tokenCanisterIdValid &&
-			nftCanisterIdValid &&
-			(!realmSettingsTokenCanisterId.trim() || !!realmSettingsCurrency.trim()),
+	const currencyMissing = $derived(
+		currencyLacks({ symbol: realmSettingsCurrency.trim(), ledger: realmSettingsTokenCanisterId.trim() }, ownCurrency),
 	);
+	let tokensValid = $derived(tokenCanisterIdValid && nftCanisterIdValid && !currencyMissing);
 	let infraValid = $derived(fileRegistryIdValid && marketplaceIdValid && currencyValid && tokensValid);
 
 	const nextStage = $derived(currentStage === 'setup' ? 'alpha' : null);
@@ -524,6 +540,7 @@
 		/>
 		<div>
 			<strong class="text-sm text-gray-900">{title}</strong>
+			{#if token?.inactive}<span class="ml-1 text-xs text-gray-600">Inactive</span>{/if}
 			<p class="text-xs text-gray-600">{description}</p>
 		</div>
 	</label>
@@ -987,13 +1004,18 @@
 								: 'border-gray-300 focus:ring-blue-500',
 						)}
 					/>
-					<p class="mt-1 text-xs text-gray-500">ICRC-1 ledger for treasury balances and transfers.</p>
+					<p class="mt-1 text-xs text-gray-500">
+						ICRC-1 ledger for treasury balances and transfers.
+						{currentStage === 'setup'
+							? 'Once the realm launches, a token keeps its ledger.'
+							: 'The realm has launched, so a token keeps its ledger: another ledger needs another symbol.'}
+					</p>
 				</div>
 			</div>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
 				<div>
 					<label for="rs-currency" class="block text-sm font-medium text-gray-700 mb-1">Currency symbol</label>
-					<input id="rs-currency" type="text" bind:value={realmSettingsCurrency} placeholder="REALMS" maxlength="16"
+					<input id="rs-currency" type="text" bind:value={realmSettingsCurrency} oninput={onSymbolInput} placeholder="REALMS" maxlength="16"
 						readonly={tokenChoice !== CUSTOM_TOKEN_ID}
 						class={cn(
 							'w-full px-3 py-2 border rounded-lg text-sm',
@@ -1014,8 +1036,8 @@
 			</div>
 			{#if !currencyValid}
 				<p class="mt-3 text-xs text-red-600">Enter a symbol of up to 16 characters and decimals between 0 and 18.</p>
-			{:else if realmSettingsTokenCanisterId.trim() && !realmSettingsCurrency.trim()}
-				<p class="mt-3 text-xs text-red-600">Enter the token's symbol.</p>
+			{:else if currencyMissing}
+				<p class="mt-3 text-xs text-red-600">Enter the token's {currencyMissing}.</p>
 			{/if}
 		</section>
 

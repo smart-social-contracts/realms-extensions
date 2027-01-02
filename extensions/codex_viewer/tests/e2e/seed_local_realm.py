@@ -472,7 +472,7 @@ def seed_budget_screens(realm):
     unpaid; and a capital with two quarters, its sweep rules and the three sweeps they reported, booked."""
     now = int(realm.shell("from core import chain\nprint(chain.now())").strip())
     realm.op("token_register", symbol="REALM", ledger="aaaaa-aa", decimals=2, fee=10)
-    realm.op("realm_configure_tokens", accounting_currency="REALM")
+    realm.op("realm_configure_tokens", accounting_currency="REALM", accounting_currency_decimals=2, token_canister_id="")
     for fund, name in BUDGET_FUNDS.items():
         realm.op("fund_create", fund=fund, name=name)
     assert json.loads(realm.shell(HOLDINGS % {"balances": {"ROADS": 500_000, "WELFARE": 200_000}}))["ok"]
