@@ -549,11 +549,15 @@
 				<p class="text-xs text-gray-600">{description}</p>
 			</div>
 		</label>
-		<div class="ml-6"><TokenLinks places={placesOf(ledger, tokenOptions, registeredTokens)} /></div>
+		<div class="card-links"><TokenLinks places={placesOf(ledger, tokenOptions, registeredTokens)} /></div>
 	</div>
 {/snippet}
 
 <style>
+	.card-links {
+		padding-left: 25px;
+	}
+
 	.chrome-tab {
 		display: inline-flex;
 		align-items: center;
