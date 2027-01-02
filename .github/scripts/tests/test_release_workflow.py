@@ -353,11 +353,20 @@ def test_the_release_job_builds_nothing():
     assert not re.search(r"\b(pip|pipx|npm|npx|node|python3?|realms extension package)\b", scripts)
 
 
-def test_every_action_is_pinned_by_commit():
-    for job in workflow()["jobs"].values():
-        for step in job["steps"]:
-            if "uses" in step:
-                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
+FILES = sorted((GITHUB_DIR / "workflows").iterdir()) + sorted(GITHUB_DIR.glob("actions/*/action.yml"))
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda path: path.relative_to(GITHUB_DIR).as_posix())
+def test_a_workflow_reads_only_and_what_it_runs_has_a_version(path):
+    """But for the jobs named here, whose own block says what they write."""
+    text = path.read_text()
+    assert path.name == "action.yml" or "\npermissions:\n  contents: read\n" in text
+    writes = {"extensions-release.yml": 1, "release-verify.yml": 1}
+    assert len(re.findall(r": write\b", text)) == writes.get(path.name, 0)
+    for action in re.findall(r"uses: +(?!\./)(\S+)", text):
+        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action), action
+    for packages in re.findall(r"pip install (?!-[re] )(.+)", text):
+        assert all("==" in package for package in packages.split()), packages
 
 
 def test_run_scripts_take_inputs_through_env():

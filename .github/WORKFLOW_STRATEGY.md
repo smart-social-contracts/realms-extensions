@@ -118,7 +118,6 @@ Before adding a test workflow, ensure your extension has:
 | erd_explorer | ❌ | ❌ | Needs test setup |
 | justice_litigation | ❌ | ❌ | Needs test setup |
 | land_registry | ❌ | ❌ | Needs test setup |
-| llm_chat | ❌ | ❌ | Needs test setup |
 | market_place | ❌ | ❌ | Frontend only |
 | metrics | ❌ | ❌ | Frontend only |
 | notifications | ❌ | ❌ | Needs test setup |

@@ -2,7 +2,7 @@
 
 ## Overview
 
-✅ **11 test workflows** created with path filtering  
+✅ **10 test workflows** created with path filtering  
 ✅ **Efficient CI** - Only changed extensions trigger workflows  
 ✅ **Graceful degradation** - Works with or without test infrastructure  
 
@@ -16,7 +16,6 @@
 | erd_explorer | `erd_explorer-test.yml` | ⚙️ Linting only | `erd_explorer/**` |
 | justice_litigation | `justice_litigation-test.yml` | ⚙️ Linting only | `justice_litigation/**` |
 | land_registry | `land_registry-test.yml` | ⚙️ Linting only | `land_registry/**` |
-| llm_chat | `llm_chat-test.yml` | ⚙️ Linting only | `llm_chat/**` |
 | notifications | `notifications-test.yml` | ⚙️ Linting only | `notifications/**` |
 | passport_verification | `passport_verification-test.yml` | ⚙️ Linting only | `passport_verification/**` |
 | test_bench | `test_bench-test.yml` | ⚙️ Linting only | `test_bench/**` |
@@ -231,4 +230,4 @@ find .github/workflows -name "*-test.yml" -exec \
 
 **Created:** 2025-11-03  
 **Last Updated:** 2025-11-03  
-**Workflows:** 11 extensions + 1 template
+**Workflows:** 10 extensions + 1 template

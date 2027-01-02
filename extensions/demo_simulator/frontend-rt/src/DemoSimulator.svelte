@@ -56,7 +56,7 @@
 
 	const CONFIG_HELP: Record<string, string> = {
 		interval:
-			'Seconds between automatic batches while the simulator is running. Minimum 1 second.',
+			'Seconds between automatic batches while the simulator is running. Minimum 5 seconds.',
 		batch_size:
 			'Members added per batch, at most 1,000. A larger batch fills a quarter faster; each batch is one call to the realm.',
 		max_entities:
@@ -470,7 +470,7 @@
 					<input
 						id="ds-interval"
 						type="number"
-						min={status?.interval_min ?? 1}
+						min={status?.interval_min ?? 5}
 						max="3600"
 						bind:value={editInterval}
 						class="ds-input"
