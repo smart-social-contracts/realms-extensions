@@ -14,6 +14,7 @@
 	import { loadExtensionI18n, t } from './lib/i18n';
 	import { UTC, matchZone, timeZoneChoices } from '../../../_shared/frontend/realm-time';
 	import { loadRealmRow, opCaller, proposalOf, refusalText, refusedPermission } from './ops';
+	import TokenLinks, { placesOf } from '../../../_shared/frontend-rt/TokenLinks.svelte';
 	import { isValidHexColor, snapshotEquals } from '../../../_shared/frontend/branding';
 	import {
 		CUSTOM_TOKEN_ID,
@@ -74,6 +75,7 @@
 	let tokenChoice = $state('');
 	let monetaryTokensDisabled = $state(false);
 	let tokenOptions = $state<SharedTokenOption[]>([]);
+	let registeredTokens = $state<any[]>([]);
 	const testTokens = $derived(tokenOptions.filter((token) => !token.monetary));
 	const realTokens = $derived(tokenOptions.filter((token) => token.monetary));
 	const noRealMoney = $derived(
@@ -291,6 +293,7 @@
 				call(false, 'treasury_view', { count: 1 }),
 			]);
 			const registered = treasury.ok && Array.isArray(treasury.tokens) ? treasury.tokens : [];
+			registeredTokens = registered;
 			realmSettingsName = realm.name || '';
 			realmSettingsManifesto = realm.manifesto || '';
 			realmSettingsWelcome = realm.welcome_message || '';
@@ -522,31 +525,39 @@
 
 {#snippet tokenCard(id: string, title: string, description: string, token?: SharedTokenOption)}
 	{@const selectable = isTokenChoiceSelectable(token, monetaryTokensDisabled)}
-	<label
+	{@const ledger = token?.ledger ?? (tokenChoice === id ? realmSettingsTokenCanisterId : '')}
+	<div
 		class={cn(
-			'flex items-start gap-3 rounded-lg border p-3',
+			'rounded-lg border p-3',
 			tokenChoice === id ? 'border-gray-900 bg-gray-50' : 'border-gray-200',
-			!selectable && 'opacity-60 cursor-not-allowed bg-gray-100',
+			!selectable && 'bg-gray-100',
 		)}
 	>
-		<input
-			type="radio"
-			name="rs-token-choice"
-			value={id}
-			checked={tokenChoice === id}
-			disabled={!selectable}
-			onchange={() => selectTokenChoice(id)}
-			class="mt-1"
-		/>
-		<div>
-			<strong class="text-sm text-gray-900">{title}</strong>
-			{#if token?.inactive}<span class="ml-1 text-xs text-gray-600">Inactive</span>{/if}
-			<p class="text-xs text-gray-600">{description}</p>
-		</div>
-	</label>
+		<label class={cn('flex items-start gap-3', !selectable && 'opacity-60 cursor-not-allowed')}>
+			<input
+				type="radio"
+				name="rs-token-choice"
+				value={id}
+				checked={tokenChoice === id}
+				disabled={!selectable}
+				onchange={() => selectTokenChoice(id)}
+				class="mt-1"
+			/>
+			<div>
+				<strong class="text-sm text-gray-900">{title}</strong>
+				{#if token?.inactive}<span class="ml-1 text-xs text-gray-600">Inactive</span>{/if}
+				<p class="text-xs text-gray-600">{description}</p>
+			</div>
+		</label>
+		<div class="card-links"><TokenLinks places={placesOf(ledger, tokenOptions, registeredTokens)} /></div>
+	</div>
 {/snippet}
 
 <style>
+	.card-links {
+		padding-left: 25px;
+	}
+
 	.chrome-tab {
 		display: inline-flex;
 		align-items: center;

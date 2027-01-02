@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Next to each token, links to its website, its ledger and its index canister; the IDs leave "Technical details".
+
 ## [0.3.2] - 2026-12-26
 
 ### Fixed

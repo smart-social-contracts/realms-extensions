@@ -58,6 +58,7 @@ test('an admin books the paid invoice and sees it in the balance and the activit
   const { ext, close } = await openExtension(page, 'vault');
   try {
     await expect(ext.getByRole('heading', { name: 'Vault' })).toBeVisible({ timeout: 120_000 });
+    await expect(ext.getByRole('link', { name: 'Ledger' })).toHaveAttribute('href', `https://dashboard.internetcomputer.org/canister/${ledger}`);
     await ext.getByRole('button', { name: 'Admin' }).click();
     await ext.getByRole('button', { name: 'Check invoice payments' }).click();
     await expect(ext.getByText('Checked 1 open invoice; 1 newly paid.')).toBeVisible({ timeout: 120_000 });
