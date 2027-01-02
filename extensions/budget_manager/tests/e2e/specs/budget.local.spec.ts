@@ -17,6 +17,8 @@ const NEXT_CATEGORY = `libraries_${RUN}`;
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(() => {
+  setRootPolicy(1, 1);
+  makeOneYesDecideAtOnce();
   const now = Math.floor(Date.now() / 1000);
   realmCall('token_register', { symbol: 'E2E', ledger: 'aaaaa-aa', decimals: 2, fee: 10 });
   // No ledger for the realm, which would ask it for its fee: nothing here is paid on one.
@@ -33,15 +35,13 @@ test.beforeAll(() => {
   realmCall('period_open', { period: NEXT_PERIOD, starts_at: now + 365 * 86_400, ends_at: now + 730 * 86_400 });
   realmCall('budget_draft', { fund: FUND, period: NEXT_PERIOD, category: NEXT_CATEGORY, kind: 'expense', planned: 120_000 });
   realmCall('budget_propose', { period: NEXT_PERIOD });
-  setRootPolicy(1, 1);
-  makeOneYesDecideAtOnce();
 });
 
 test('a member sees the budgets and funds, and cannot change the allocation', async ({ page }, testInfo) => {
   const { ext, close } = await openExtension(page, 'budget_manager', { asMember: true });
   try {
     // A member does not read the ledger: no Flow or Timeline, the budgets come first.
-    await expect(ext.getByText(CATEGORY.replace(/_/g, ' '))).toBeVisible({ timeout: 120_000 });
+    await expect(ext.getByText(CATEGORY.replace(/_/g, ' ')).first()).toBeVisible({ timeout: 120_000 });
     await expect(ext.getByRole('button', { name: 'Flow' })).toHaveCount(0);
     await expect(ext.getByRole('button', { name: 'Timeline' })).toHaveCount(0);
     await expect(ext.getByText('5,000 E2E').first()).toBeVisible();
@@ -50,7 +50,7 @@ test('a member sees the budgets and funds, and cannot change the allocation', as
 
     // Another period: its budgets are read when it is chosen.
     await ext.locator('select').first().selectOption(NEXT_PERIOD);
-    await expect(ext.getByText(NEXT_CATEGORY.replace(/_/g, ' '))).toBeVisible();
+    await expect(ext.getByText(NEXT_CATEGORY.replace(/_/g, ' ')).first()).toBeVisible();
     await expect(ext.getByText('1,200 E2E').first()).toBeVisible();
     await expect(ext.getByText(CATEGORY.replace(/_/g, ' '))).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('01b-member-next-period.png') });
