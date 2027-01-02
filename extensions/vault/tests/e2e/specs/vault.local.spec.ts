@@ -7,7 +7,7 @@ import {
   realmCall,
   setRootPolicy,
 } from '../../../../_shared/testing/e2e/local-realm';
-import { FEE, SYMBOL, balanceOf, deployLedger, pay } from '../local-ledger';
+import { DECIMALS, FEE, SYMBOL, balanceOf, deployLedger, pay } from '../local-ledger';
 
 // The vault on a local realm whose treasury holds a ckBTC-style token on a ledger of its own (local-ledger.ts). A
 // member pays an invoice on the ledger; an admin books the payment from the vault, sees it in the balance and the
@@ -34,14 +34,13 @@ test.beforeAll(async () => {
   const status = localStatus() as ReturnType<typeof localStatus> & { principal: string };
   realm = status.canisters.realm_backend;
   ledger = await deployLedger();
-  // Registering a token is governed: under a root of one approval it applies at once, instead of waiting for a vote.
+  // Setting the currency is governed: under a root of one approval it applies at once, instead of waiting for a vote.
   setRootPolicy(1, 1);
   makeOneYesDecideAtOnce();
-  // In this order: configuring the currency sets its token to the ledger setup was given (the local ICP ledger).
-  realmCall('realm_configure_tokens', { accounting_currency: SYMBOL });
-  realmCall('token_register', { symbol: SYMBOL, ledger, decimals: 8, fee: FEE });
+  // Its ledger from the start: a launched realm's token keeps the one it is registered on.
+  realmCall('realm_configure_tokens', { accounting_currency: SYMBOL, accounting_currency_decimals: DECIMALS, token_canister_id: ledger });
   const token = realmCall('treasury_view', {}).tokens.find((t: { id: string }) => t.id === SYMBOL);
-  expect(token).toMatchObject({ ledger, fee: String(FEE), decimals: 8 });
+  expect(token).toMatchObject({ ledger, fee: String(FEE), decimals: DECIMALS });
 
   // The local identity, the realm's founder and a member, is billed and pays on the ledger.
   const billed = realmCall('invoice_create', {

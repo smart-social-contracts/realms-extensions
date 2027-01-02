@@ -19,7 +19,8 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => {
   const now = Math.floor(Date.now() / 1000);
   realmCall('token_register', { symbol: 'E2E', ledger: 'aaaaa-aa', decimals: 2, fee: 10 });
-  realmCall('realm_configure_tokens', { accounting_currency: 'E2E' });
+  // No ledger for the realm, which would ask it for its fee: nothing here is paid on one.
+  realmCall('realm_configure_tokens', { accounting_currency: 'E2E', accounting_currency_decimals: 2, token_canister_id: '' });
   // The treasury's payments land in ROOT: a realm has it from setup since realms-gos#754, an older one has none.
   if (!realmCall('budget_view').funds.some((f: { id: string }) => f.id === 'ROOT')) {
     realmCall('fund_create', { fund: 'ROOT', name: 'Root' });
